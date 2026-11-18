@@ -39,6 +39,7 @@ class GroupMemberRepository(BaseRepository[GroupMember]):
         user_id: int,
         role: str,
         is_duty_exempt: bool = False,
+        is_attendance_exempt: bool = False,
     ) -> GroupMember:
         member = await self.get_member(group_id, user_id)
         if member is None:
@@ -47,11 +48,13 @@ class GroupMemberRepository(BaseRepository[GroupMember]):
                 group_id=group_id,
                 role=role,
                 is_duty_exempt=is_duty_exempt,
+                is_attendance_exempt=is_attendance_exempt,
             )
             self.session.add(member)
         else:
             member.role = role
             member.is_duty_exempt = is_duty_exempt
+            member.is_attendance_exempt = is_attendance_exempt
         await self.session.flush()
         return member
 
@@ -60,11 +63,14 @@ class GroupMemberRepository(BaseRepository[GroupMember]):
         member: GroupMember,
         role: str | None = None,
         is_duty_exempt: bool | None = None,
+        is_attendance_exempt: bool | None = None,
     ) -> GroupMember:
         if role is not None:
             member.role = role
         if is_duty_exempt is not None:
             member.is_duty_exempt = is_duty_exempt
+        if is_attendance_exempt is not None:
+            member.is_attendance_exempt = is_attendance_exempt
         await self.session.flush()
         return member
 

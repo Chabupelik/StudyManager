@@ -95,7 +95,10 @@ class UserRepository(BaseRepository[User]):
         return user
 
     async def get_group_students(
-        self, group_id: int, exclude_duty_exempt: bool = False
+        self,
+        group_id: int,
+        exclude_duty_exempt: bool = False,
+        exclude_attendance_exempt: bool = False,
     ) -> list[User]:
         stmt = (
             select(User)
@@ -110,5 +113,24 @@ class UserRepository(BaseRepository[User]):
         )
         if exclude_duty_exempt:
             stmt = stmt.where(GroupMember.is_duty_exempt.is_(False))
+        if exclude_attendance_exempt:
+            stmt = stmt.where(GroupMember.is_attendance_exempt.is_(False))
         result = await self.session.execute(stmt)
         return list(result.scalars().all())
+
+    async def get_group_students_with_exempt_flag(
+        self, group_id: int
+    ) -> list[tuple[User, bool]]:
+        stmt = (
+            select(User, GroupMember.is_attendance_exempt)
+            .join(GroupMember, GroupMember.user_id == User.id)
+            .where(
+                GroupMember.group_id == group_id,
+                GroupMember.role.in_(
+                    [MemberRole.student, MemberRole.headman, MemberRole.deputy]
+                ),
+            )
+            .order_by(User.full_name)
+        )
+        result = await self.session.execute(stmt)
+        return [(row[0], bool(row[1])) for row in result.all()]

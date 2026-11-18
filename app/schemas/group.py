@@ -30,6 +30,7 @@ class AddMemberRequest(BaseModel):
     full_name: str = Field(..., min_length=1, max_length=255)
     role: MemberRole = MemberRole.student
     is_duty_exempt: bool = False
+    is_attendance_exempt: bool = False
 
     @model_validator(mode="after")
     def validate_ids(self) -> AddMemberRequest:
@@ -44,6 +45,7 @@ class UpdateMemberRequest(BaseModel):
     vk_user_id: int | None = None
     role: MemberRole | None = None
     is_duty_exempt: bool | None = None
+    is_attendance_exempt: bool | None = None
 
 
 class MemberResponse(BaseModel):
@@ -53,3 +55,4 @@ class MemberResponse(BaseModel):
     vk_user_id: int | None
     role: str
     is_duty_exempt: bool = False
+    is_attendance_exempt: bool = False

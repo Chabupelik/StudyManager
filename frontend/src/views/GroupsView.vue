@@ -49,6 +49,7 @@ const memberFormTgId = ref<string>('');
 const memberFormVkId = ref<string>('');
 const memberFormRole = ref<AddMemberBody['role']>('student');
 const memberFormIsDutyExempt = ref(false);
+const memberFormIsAttendanceExempt = ref(false);
 const formError = ref('');
 const submitting = ref(false);
 
@@ -154,6 +155,7 @@ function openAddMember() {
   memberFormVkId.value = '';
   memberFormRole.value = 'student';
   memberFormIsDutyExempt.value = false;
+  memberFormIsAttendanceExempt.value = false;
   formError.value = '';
   showAddMember.value = true;
 }
@@ -165,6 +167,7 @@ function openEditMember(m: any) {
   memberFormVkId.value = m.vk_user_id ? String(m.vk_user_id) : '';
   memberFormRole.value = m.role;
   memberFormIsDutyExempt.value = Boolean(m.is_duty_exempt);
+  memberFormIsAttendanceExempt.value = Boolean(m.is_attendance_exempt);
   formError.value = '';
   showEditMember.value = true;
 }
@@ -189,6 +192,7 @@ async function submitMemberForm() {
         vk_user_id: memberFormVkId.value ? Number(memberFormVkId.value) : null,
         role: memberFormRole.value,
         is_duty_exempt: memberFormIsDutyExempt.value,
+        is_attendance_exempt: memberFormIsAttendanceExempt.value,
       });
       uiStore.showToast('Участник обновлён', 'success');
       showEditMember.value = false;
@@ -200,6 +204,7 @@ async function submitMemberForm() {
         vk_user_id: memberFormVkId.value ? Number(memberFormVkId.value) : null,
         role: memberFormRole.value,
         is_duty_exempt: memberFormIsDutyExempt.value,
+        is_attendance_exempt: memberFormIsAttendanceExempt.value,
       });
       uiStore.showToast('Участник добавлен', 'success');
       showAddMember.value = false;
@@ -400,6 +405,12 @@ async function doDeleteGroup() {
                   >
                     Без дежурств
                   </span>
+                  <span
+                    v-if="m.is_attendance_exempt"
+                    class="inline-block text-[10px] font-bold px-1.5 py-0.5 rounded-full border bg-slate-500/10 text-slate-500 dark:text-slate-400 border-slate-500/20"
+                  >
+                    Не учитывается
+                  </span>
                 </div>
               </div>
 
@@ -574,6 +585,19 @@ async function doDeleteGroup() {
               </div>
               <input
                 v-model="memberFormIsDutyExempt"
+                type="checkbox"
+                class="w-4 h-4 rounded text-app-accent focus:ring-app-accent bg-app-card border-app-border cursor-pointer"
+              />
+            </label>
+
+            <!-- Attendance exempt toggle -->
+            <label class="flex items-center justify-between p-3 rounded-xl bg-app-canvas border border-app-border cursor-pointer select-none hover:bg-slate-100/50 dark:hover:bg-slate-800/50 transition-colors">
+              <div class="flex flex-col">
+                <span class="text-xs font-bold text-app-text">Не учитывать в посещаемости</span>
+                <span class="text-[10px] text-app-muted">Студент виден в списке, но не учитывается в отметках и статистике</span>
+              </div>
+              <input
+                v-model="memberFormIsAttendanceExempt"
                 type="checkbox"
                 class="w-4 h-4 rounded text-app-accent focus:ring-app-accent bg-app-card border-app-border cursor-pointer"
               />

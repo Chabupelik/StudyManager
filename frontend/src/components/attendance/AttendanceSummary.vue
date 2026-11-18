@@ -63,7 +63,7 @@ onUnmounted(() => {
         <div class="min-w-0">
           <div class="text-[11px] font-bold text-app-muted uppercase tracking-wider">Отсутствуют</div>
           <div class="text-base sm:text-lg font-extrabold text-app-text leading-tight truncate">
-            {{ attendanceStore.totalAbsent }} <span class="text-xs font-semibold text-app-muted">из {{ attendanceStore.students.length }} чел.</span>
+            {{ attendanceStore.totalAbsent }} <span class="text-xs font-semibold text-app-muted">из {{ attendanceStore.activeStudents.length }} чел.</span>
           </div>
         </div>
       </div>
@@ -106,7 +106,7 @@ onUnmounted(() => {
             <span class="text-[11px] font-bold px-1.5 py-0.5 rounded-md bg-app-canvas border border-app-border text-app-muted">
               {{
                 opt.id === 'all'
-                  ? attendanceStore.students.length
+                  ? attendanceStore.activeStudents.length
                   : opt.id === 'absent'
                   ? attendanceStore.totalAbsent
                   : opt.id === 'excused'
@@ -137,7 +137,7 @@ onUnmounted(() => {
           class="text-xs font-extrabold px-1.5 py-0.5 rounded-md"
           :class="attendanceStore.filter === 'all' ? 'bg-white/20 text-white' : 'text-app-muted bg-app-canvas border border-app-border'"
         >
-          {{ attendanceStore.students.length }}
+          {{ attendanceStore.activeStudents.length }}
         </span>
       </button>
 

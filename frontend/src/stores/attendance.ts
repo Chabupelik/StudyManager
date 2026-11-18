@@ -29,22 +29,24 @@ export const useAttendanceStore = defineStore('attendance', () => {
   const pendingStudent = ref<StudentAttendance | null>(null);
   const showReasonModal = ref(false);
 
+  const activeStudents = computed(() => students.value.filter((s) => !s.is_attendance_exempt));
+
   const filteredStudents = computed(() => {
     if (filter.value === 'absent') {
-      return students.value.filter((s) => s.status > 0);
+      return activeStudents.value.filter((s) => s.status > 0);
     }
     if (filter.value === 'excused') {
-      return students.value.filter((s) => s.status === 2);
+      return activeStudents.value.filter((s) => s.status === 2);
     }
     if (filter.value === 'unexcused') {
-      return students.value.filter((s) => s.status === 1);
+      return activeStudents.value.filter((s) => s.status === 1);
     }
     return students.value;
   });
 
-  const totalAbsent = computed(() => students.value.filter((s) => s.status > 0).length);
-  const countNb = computed(() => students.value.filter((s) => s.status === 1).length);
-  const countUv = computed(() => students.value.filter((s) => s.status === 2).length);
+  const totalAbsent = computed(() => activeStudents.value.filter((s) => s.status > 0).length);
+  const countNb = computed(() => activeStudents.value.filter((s) => s.status === 1).length);
+  const countUv = computed(() => activeStudents.value.filter((s) => s.status === 2).length);
 
   async function loadDetails(time: string, name: string, teacher: string, canceled: boolean, homeroom = false) {
     lessonTime.value = time;
@@ -87,8 +89,10 @@ export const useAttendanceStore = defineStore('attendance', () => {
   async function updateSingleAttendance(studentId: number, status: number, reason = '') {
     if (isHomeroom.value) return;
 
-    // Optimistic UI update
     const s = students.value.find((item) => item.id === studentId);
+    if (s?.is_attendance_exempt) return;
+
+    // Optimistic UI update
     if (s) {
       s.status = status;
       s.reason = reason;
@@ -112,6 +116,9 @@ export const useAttendanceStore = defineStore('attendance', () => {
   }
 
   async function updateDayAttendance(studentId: number, status: number, reason = '') {
+    const s = students.value.find((item) => item.id === studentId);
+    if (s?.is_attendance_exempt) return;
+
     try {
       await ApiClient.post('/api/attendance/day', {
         date: scheduleStore.dateKey,
@@ -144,6 +151,7 @@ export const useAttendanceStore = defineStore('attendance', () => {
     totalAbsent,
     countNb,
     countUv,
+    activeStudents,
     loadDetails,
     refreshDetailsSilently,
     updateSingleAttendance,

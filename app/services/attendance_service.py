@@ -12,6 +12,7 @@ from app.db.database import DbSession
 from app.models.audit import ActionLog
 from app.repositories.attendance_repo import AttendanceRepository
 from app.repositories.audit_repo import AuditRepository
+from app.repositories.group_member_repo import GroupMemberRepository
 from app.repositories.override_repo import OverrideRepository
 from app.repositories.schedule_repo import ScheduleRepository
 from app.repositories.user_repo import UserRepository
@@ -53,6 +54,7 @@ class AttendanceService:
         user_repo: UserRepository,
         audit_repo: AuditRepository,
         schedule_repo: ScheduleRepository | None = None,
+        member_repo: GroupMemberRepository | None = None,
     ) -> None:
         self.session = session
         self.att_repo = att_repo
@@ -60,6 +62,7 @@ class AttendanceService:
         self.user_repo = user_repo
         self.audit_repo = audit_repo
         self.schedule_repo = schedule_repo or ScheduleRepository(session)
+        self.member_repo = member_repo or GroupMemberRepository(session)
 
     def _check_group_access(self, group_id: int, user: AuthUser) -> None:
         if not user.is_superadmin and str(group_id) not in (user.groups_roles or {}):
@@ -134,10 +137,10 @@ class AttendanceService:
                 student_day_map[r.user_id] = {}
             student_day_map[r.user_id][r.time] = r.status
 
-        users = await self.user_repo.get_group_students(group_id)
+        users = await self.user_repo.get_group_students_with_exempt_flag(group_id)
 
         result = []
-        for u in users:
+        for u, is_att_exempt in users:
             s_id = u.id
             curr = current_att.get(s_id)
             curr_status = curr.status if curr else 0
@@ -157,6 +160,7 @@ class AttendanceService:
                     "status": curr_status,
                     "reason": curr_reason,
                     "is_all_day": is_all_day,
+                    "is_attendance_exempt": is_att_exempt,
                 }
             )
 
@@ -171,6 +175,13 @@ class AttendanceService:
     ) -> dict:
         dt = _parse_date(data.date)
         self._check_group_access(data.group_id, user)
+
+        member = await self.member_repo.get_member(data.group_id, data.student_id)
+        if member and member.is_attendance_exempt:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Нельзя отмечать посещаемость для освобожденного студента",
+            )
 
         if await self._is_homeroom_lesson(
             data.group_id, data.date, data.time, dt.weekday()
@@ -241,6 +252,13 @@ class AttendanceService:
     ) -> dict:
         _parse_date(data.date)
         self._check_group_access(data.group_id, user)
+
+        member = await self.member_repo.get_member(data.group_id, data.student_id)
+        if member and member.is_attendance_exempt:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Нельзя отмечать посещаемость для освобожденного студента",
+            )
 
         overrides = await self.ovr_repo.get_for_date(data.group_id, data.date)
         base_lessons = await self.schedule_repo.get_base_lessons_for_date(
@@ -321,6 +339,7 @@ def get_attendance_service(db: DbSession) -> AttendanceService:
         user_repo=UserRepository(db),
         audit_repo=AuditRepository(db),
         schedule_repo=ScheduleRepository(db),
+        member_repo=GroupMemberRepository(db),
     )
 
 

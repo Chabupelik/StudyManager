@@ -7,6 +7,7 @@ export interface StudentAttendance {
   status: number; // 0 = present, 1 = Н (absent), 2 = У (excused)
   reason: string;
   is_all_day?: boolean;
+  is_attendance_exempt?: boolean;
 }
 
 export interface LessonDetailsResponse {

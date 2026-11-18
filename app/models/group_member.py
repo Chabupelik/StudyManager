@@ -46,3 +46,6 @@ class GroupMember(Base):
     is_duty_exempt: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="false", nullable=False
     )
+    is_attendance_exempt: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )

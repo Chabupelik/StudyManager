@@ -21,7 +21,7 @@ const authStore = useAuthStore();
 const isMe = computed(() => props.student.tg_id === authStore.myTgId);
 
 function handleStatusClick() {
-  if (!authStore.isAdmin || props.disabled) return;
+  if (!authStore.isAdmin || props.disabled || props.student.is_attendance_exempt) return;
   triggerHaptic('select');
   emit('toggleStatus', props.student);
 }
@@ -30,7 +30,7 @@ function handleStatusClick() {
 <template>
   <div
     class="flex items-center justify-between p-3.5 bg-app-card border-b border-app-border first:rounded-t-2xl last:rounded-b-2xl last:border-b-0 transition-colors duration-150"
-    :class="{ 'bg-blue-50/50 dark:bg-blue-950/30 border-l-4 !border-l-app-accent pl-2.5': isMe }"
+    :class="{ 'bg-blue-50/50 dark:bg-blue-950/30 border-l-4 !border-l-app-accent pl-2.5': isMe, 'opacity-40': student.is_attendance_exempt }"
   >
     <!-- Left: Avatar and Info -->
     <div class="flex items-center gap-3 min-w-0 flex-1 mr-2">
@@ -52,6 +52,12 @@ function handleStatusClick() {
             class="bg-app-canvas text-app-muted text-[9.5px] font-bold px-1.5 py-0.5 rounded border border-app-border uppercase"
           >
             Весь день
+          </span>
+          <span
+            v-if="student.is_attendance_exempt"
+            class="inline-block text-[9px] font-bold px-1.5 py-0.5 rounded border bg-slate-500/10 text-slate-500 dark:text-slate-400 border-slate-500/20 uppercase"
+          >
+            Не учитывается
           </span>
         </div>
 
@@ -75,11 +81,12 @@ function handleStatusClick() {
           'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800': student.status === 0,
           'bg-rose-500 text-white font-black shadow-glow-rose': student.status === 1,
           'bg-amber-500 text-white font-black shadow-glow-amber': student.status === 2,
-          'cursor-pointer active:scale-90 hover:brightness-105': authStore.isAdmin && !props.disabled,
+          'cursor-pointer active:scale-90 hover:brightness-105': authStore.isAdmin && !props.disabled && !student.is_attendance_exempt,
           'cursor-not-allowed opacity-40': props.disabled,
+          'cursor-not-allowed opacity-60': student.is_attendance_exempt,
           'cursor-default opacity-80': !authStore.isAdmin && !props.disabled,
         }"
-        :disabled="!authStore.isAdmin || props.disabled"
+        :disabled="!authStore.isAdmin || props.disabled || !!student.is_attendance_exempt"
         @click="handleStatusClick"
       >
         <Check v-if="student.status === 0" class="w-4 h-4 stroke-[3]" />

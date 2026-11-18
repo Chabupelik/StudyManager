@@ -37,6 +37,7 @@ class StudentAttendanceRow(BaseModel):
     status: int
     reason: str
     is_all_day: bool
+    is_attendance_exempt: bool = False
 
 
 class LessonDetailsResponse(BaseModel):

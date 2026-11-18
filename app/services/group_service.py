@@ -197,6 +197,7 @@ class GroupService:
                 vk_user_id=user.vk_user_id,
                 role=member.role,
                 is_duty_exempt=member.is_duty_exempt,
+                is_attendance_exempt=member.is_attendance_exempt,
             )
             for user, member in rows
         ]
@@ -239,6 +240,7 @@ class GroupService:
             user_id=user.id,
             role=role_str,
             is_duty_exempt=body.is_duty_exempt,
+            is_attendance_exempt=body.is_attendance_exempt,
         )
 
         await self.session.commit()
@@ -252,6 +254,7 @@ class GroupService:
             vk_user_id=user.vk_user_id,
             role=member.role,
             is_duty_exempt=member.is_duty_exempt,
+            is_attendance_exempt=member.is_attendance_exempt,
         )
 
     async def update_member(
@@ -319,6 +322,7 @@ class GroupService:
             member=member,
             role=role_str,
             is_duty_exempt=body.is_duty_exempt,
+            is_attendance_exempt=body.is_attendance_exempt,
         )
 
         await self.session.commit()
@@ -338,6 +342,7 @@ class GroupService:
             vk_user_id=user.vk_user_id,
             role=member.role,
             is_duty_exempt=member.is_duty_exempt,
+            is_attendance_exempt=member.is_attendance_exempt,
         )
 
     async def remove_member(

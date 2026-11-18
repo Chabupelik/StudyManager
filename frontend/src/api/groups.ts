@@ -14,6 +14,7 @@ export interface Member {
   vk_user_id: number | null;
   role: 'student' | 'deputy' | 'headman' | 'curator';
   is_duty_exempt: boolean;
+  is_attendance_exempt: boolean;
 }
 
 export interface CreateGroupBody {
@@ -34,6 +35,7 @@ export interface AddMemberBody {
   full_name: string;
   role: 'student' | 'deputy' | 'headman' | 'curator';
   is_duty_exempt?: boolean;
+  is_attendance_exempt?: boolean;
 }
 
 export interface UpdateMemberBody {
@@ -42,6 +44,7 @@ export interface UpdateMemberBody {
   vk_user_id?: number | null;
   role?: 'student' | 'deputy' | 'headman' | 'curator';
   is_duty_exempt?: boolean;
+  is_attendance_exempt?: boolean;
 }
 
 export const GroupsApi = {

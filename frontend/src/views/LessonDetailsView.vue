@@ -58,6 +58,10 @@ function handleStatusToggle(s: StudentAttendance) {
     uiStore.showToast('На классном часе отметки не ставятся', 'info');
     return;
   }
+  if (s.is_attendance_exempt) {
+    uiStore.showToast('Этот студент не учитывается в посещаемости', 'info');
+    return;
+  }
   // Cycle: 0 (Present) -> 1 (Absent) -> 2 (Excused) -> 0 (Present)
   if (s.status === 0) {
     attendanceStore.updateSingleAttendance(s.id, 1, s.reason);

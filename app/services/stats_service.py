@@ -371,7 +371,9 @@ class StatsService:
         )
         total_lifetime_hours = compute_lifetime_hours(base_lessons, overrides)
 
-        users = await self.user_repo.get_group_students(target_group_id)
+        users = await self.user_repo.get_group_students(
+            target_group_id, exclude_attendance_exempt=True
+        )
 
         result = []
         for u in users:
