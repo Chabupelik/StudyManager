@@ -20,6 +20,7 @@ from app.schemas.group import (
     UpdateMemberRequest,
 )
 from app.services.permissions_service import invalidate_user_permissions
+from app.services.stats_service import invalidate_group_stats_cache
 from app.services.user_service import AuthUser
 
 
@@ -246,6 +247,7 @@ class GroupService:
         await self.session.commit()
 
         await self._invalidate_permissions(user)
+        await invalidate_group_stats_cache(self.redis, group_id)
 
         return MemberResponse(
             user_id=user.id,
@@ -334,6 +336,7 @@ class GroupService:
             )
         if old_vk_id and old_vk_id != user.vk_user_id:
             await invalidate_user_permissions(old_vk_id, self.redis, platform="vk")
+        await invalidate_group_stats_cache(self.redis, group_id)
 
         return MemberResponse(
             user_id=user.id,
@@ -359,6 +362,7 @@ class GroupService:
 
         await self.session.commit()
         await self._invalidate_permissions(user)
+        await invalidate_group_stats_cache(self.redis, group_id)
 
 
 def get_group_service(db: DbSession, redis: RedisClient) -> GroupService:

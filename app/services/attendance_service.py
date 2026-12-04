@@ -142,15 +142,22 @@ class AttendanceService:
         result = []
         for u, is_att_exempt in users:
             s_id = u.id
-            curr = current_att.get(s_id)
-            curr_status = curr.status if curr else 0
-            curr_reason = curr.reason if curr else ""
+            if is_att_exempt:
+                curr_status = 0
+                curr_reason = ""
+                is_all_day = False
+            else:
+                curr = current_att.get(s_id)
+                curr_status = curr.status if curr else 0
+                curr_reason = curr.reason if curr else ""
 
-            is_all_day = False
-            if curr_status > 0 and active_times:
-                marks = student_day_map.get(s_id, {})
-                matches = sum(1 for t in active_times if marks.get(t, 0) == curr_status)
-                is_all_day = matches == len(active_times)
+                is_all_day = False
+                if curr_status > 0 and active_times:
+                    marks = student_day_map.get(s_id, {})
+                    matches = sum(
+                        1 for t in active_times if marks.get(t, 0) == curr_status
+                    )
+                    is_all_day = matches == len(active_times)
 
             result.append(
                 {

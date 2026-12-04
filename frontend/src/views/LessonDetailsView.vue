@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { ref, computed } from 'vue';
 import { useAttendanceStore } from '../stores/attendance';
 import { useScheduleStore } from '../stores/schedule';
 import { useAuthStore } from '../stores/auth';
@@ -73,9 +73,20 @@ function handleStatusToggle(s: StudentAttendance) {
 }
 
 function handleOpenReason(s: StudentAttendance) {
+  if (s.is_attendance_exempt) {
+    uiStore.showToast('Этот студент не учитывается в посещаемости', 'info');
+    return;
+  }
   attendanceStore.pendingStudent = s;
   attendanceStore.showReasonModal = true;
 }
+
+const studentIndices = computed(() => {
+  let activeCounter = 0;
+  return attendanceStore.filteredStudents.map((s) =>
+    s.is_attendance_exempt ? '—' : ++activeCounter
+  );
+});
 </script>
 
 <template>
@@ -158,7 +169,7 @@ function handleOpenReason(s: StudentAttendance) {
             v-for="(s, index) in attendanceStore.filteredStudents"
             :key="s.id"
             :student="s"
-            :index="index + 1"
+            :index="studentIndices[index]"
             :disabled="attendanceStore.isHomeroom"
             @toggle-status="handleStatusToggle"
             @open-reason="handleOpenReason"

@@ -6,6 +6,7 @@ import logging
 from datetime import datetime, timedelta
 from typing import Annotated
 
+import redis.asyncio as aioredis
 from fastapi import Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,6 +16,7 @@ from app.models.attendance import Attendance
 from app.models.override import Override
 from app.models.schedule_new import Lesson
 from app.repositories.attendance_repo import AttendanceRepository
+from app.repositories.group_member_repo import GroupMemberRepository
 from app.repositories.override_repo import OverrideRepository
 from app.repositories.schedule_repo import ScheduleRepository
 from app.repositories.user_repo import UserRepository
@@ -22,6 +24,27 @@ from app.services.schedule_service import compute_active_times
 from app.services.user_service import AuthUser
 
 logger = logging.getLogger(__name__)
+
+
+async def invalidate_group_stats_cache(
+    redis: aioredis.Redis | None, group_id: int
+) -> None:
+    if redis is None:
+        return
+    patterns = (
+        f"cache:stats:{group_id}:*",
+        f"cache:stats:absences:{group_id}:*",
+        f"cache:stats:subj:{group_id}:*",
+    )
+    try:
+        keys: list[str] = []
+        for pattern in patterns:
+            async for key in redis.scan_iter(match=pattern):
+                keys.append(key)
+        if keys:
+            await redis.delete(*keys)
+    except Exception as e:
+        logger.warning("Redis invalidate stats cache failed for %s: %s", group_id, e)
 
 
 def _build_override_map(overrides: list[Override]) -> dict[tuple[str, str], dict]:
@@ -274,6 +297,7 @@ class StatsService:
         user_repo: UserRepository,
         schedule_repo: ScheduleRepository,
         redis: RedisClient | None = None,
+        member_repo: GroupMemberRepository | None = None,
     ) -> None:
         self.session = session
         self.att_repo = att_repo
@@ -281,6 +305,7 @@ class StatsService:
         self.user_repo = user_repo
         self.schedule_repo = schedule_repo
         self.redis = redis
+        self.member_repo = member_repo or GroupMemberRepository(session)
 
     def _parse_year_month(self, year: str, month: str) -> tuple[int, int, str]:
         try:
@@ -423,6 +448,10 @@ class StatsService:
         if target_group_id is None:
             return {"absences": []}
 
+        member = await self.member_repo.get_member(target_group_id, student_id)
+        if member and member.is_attendance_exempt:
+            return {"absences": []}
+
         cache_key = f"cache:stats:absences:{target_group_id}:{student_id}"
         if self.redis is not None:
             try:
@@ -502,6 +531,10 @@ class StatsService:
         if target_group_id is None:
             return {"subjects": []}
 
+        member = await self.member_repo.get_member(target_group_id, student_id)
+        if member and member.is_attendance_exempt:
+            return {"subjects": []}
+
         cache_key = f"cache:stats:subj:{target_group_id}:{student_id}:{year}:{month}"
         if self.redis is not None:
             try:
@@ -555,6 +588,7 @@ def get_stats_service(db: DbSession, redis: RedisClient) -> StatsService:
         user_repo=UserRepository(db),
         schedule_repo=ScheduleRepository(db),
         redis=redis,
+        member_repo=GroupMemberRepository(db),
     )
 
 

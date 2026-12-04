@@ -88,6 +88,7 @@ class AttendanceRepository(BaseRepository):
                 GroupMember.role.in_(
                     [MemberRole.student, MemberRole.headman, MemberRole.deputy]
                 ),
+                GroupMember.is_attendance_exempt.is_(False),
             )
             .group_by(Attendance.time)
         )

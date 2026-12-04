@@ -25,6 +25,11 @@ function selectTemplate(t: string) {
 async function handleSave() {
   if (!attendanceStore.pendingStudent) return;
   const s = attendanceStore.pendingStudent;
+  if (s.is_attendance_exempt) {
+    attendanceStore.showReasonModal = false;
+    attendanceStore.pendingStudent = null;
+    return;
+  }
   const status = s.status === 0 ? 1 : s.status;
 
   if (applyAllDay.value) {

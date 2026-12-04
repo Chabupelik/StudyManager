@@ -129,7 +129,9 @@ class DutyService:
                     absent_ids.add(r.user_id)
 
         users = await self.user_repo.get_group_students(
-            group_id, exclude_duty_exempt=True
+            group_id,
+            exclude_duty_exempt=True,
+            exclude_attendance_exempt=True,
         )
 
         result = [

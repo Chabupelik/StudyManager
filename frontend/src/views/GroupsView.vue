@@ -594,7 +594,7 @@ async function doDeleteGroup() {
             <label class="flex items-center justify-between p-3 rounded-xl bg-app-canvas border border-app-border cursor-pointer select-none hover:bg-slate-100/50 dark:hover:bg-slate-800/50 transition-colors">
               <div class="flex flex-col">
                 <span class="text-xs font-bold text-app-text">Не учитывать в посещаемости</span>
-                <span class="text-[10px] text-app-muted">Студент виден в списке, но не учитывается в отметках и статистике</span>
+                <span class="text-[10px] text-app-muted">Студент виден в списке группы и на паре, но не учитывается в отметках, статистике и отчётах</span>
               </div>
               <input
                 v-model="memberFormIsAttendanceExempt"
