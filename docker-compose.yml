@@ -11,8 +11,6 @@ services:
       TZ: Europe/Moscow
     volumes:
       - postgres_data:/var/lib/postgresql/data
-    networks:
-      - common_net
     healthcheck:
       test: [ "CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}" ]
       interval: 5s
@@ -26,8 +24,6 @@ services:
     command: redis-server --appendonly yes
     volumes:
       - redis_data:/data
-    networks:
-      - common_net
     healthcheck:
       test: [ "CMD", "redis-cli", "ping" ]
       interval: 5s
@@ -49,8 +45,6 @@ services:
       - "127.0.0.1:51234:8000"
     volumes:
       - ./data:/app/data
-    networks:
-      - common_net
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
@@ -75,13 +69,7 @@ services:
         condition: service_healthy
       backend:
         condition: service_started
-    networks:
-      - common_net
 
 volumes:
   postgres_data:
   redis_data:
-
-networks:
-  common_net:
-    external: true
