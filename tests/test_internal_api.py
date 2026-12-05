@@ -1,0 +1,259 @@
+from __future__ import annotations
+
+import datetime as dt
+import unittest
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
+
+from fastapi import HTTPException
+
+from app.api.dependencies import verify_internal_secret
+from app.core.config import Settings
+from app.models.override import Override
+from app.models.schedule_new import Lesson
+from app.services.duty_service import DutyService
+from app.services.internal_service import InternalService
+from app.services.stats_service import compute_inactive_month_days
+from app.services.user_service import AuthUser
+
+
+class InternalApiAndStatsTests(unittest.IsolatedAsyncioTestCase):
+    def test_compute_inactive_month_days_respects_flags_and_overrides(self) -> None:
+        # 2026-12-01 is Tuesday (weekday=1), 2026-12-02 is Wednesday (weekday=2)
+        base_lessons = [
+            (
+                Lesson(
+                    schedule_id=1,
+                    lesson_number=1,
+                    name="Математика",
+                    start_time=dt.time(8, 30),
+                    end_time=dt.time(10, 0),
+                    is_homeroom=0,
+                    is_hidden=0,
+                ),
+                1,  # Tuesday
+            ),
+            (
+                Lesson(
+                    schedule_id=2,
+                    lesson_number=1,
+                    name="Классный час",
+                    start_time=dt.time(8, 30),
+                    end_time=dt.time(9, 30),
+                    is_homeroom=1,
+                    is_hidden=0,
+                ),
+                2,  # Wednesday - only homeroom -> inactive!
+            ),
+            (
+                Lesson(
+                    schedule_id=3,
+                    lesson_number=1,
+                    name="Скрытая пара",
+                    start_time=dt.time(8, 30),
+                    end_time=dt.time(10, 0),
+                    is_homeroom=0,
+                    is_hidden=1,
+                ),
+                3,  # Thursday - only hidden -> inactive!
+            ),
+        ]
+        overrides = [
+            # Cancel 2026-12-01 (Tuesday) -> becomes inactive (grey)
+            Override(group_id=1, date="2026-12-01", time="08:30", is_canceled=1),
+            # Add extra pair on 2026-12-05 (Saturday, weekday=5) -> becomes active!
+            Override(
+                group_id=1,
+                date="2026-12-05",
+                time="10:15",
+                new_name="Доп. пара",
+                is_canceled=0,
+            ),
+        ]
+
+        grey_days = compute_inactive_month_days(overrides, base_lessons, 2026, 12)
+        self.assertIn(1, grey_days)  # canceled Tuesday
+        self.assertIn(2, grey_days)  # homeroom-only Wednesday
+        self.assertIn(3, grey_days)  # hidden-only Thursday
+        self.assertNotIn(5, grey_days)  # added extra Saturday
+        self.assertNotIn(8, grey_days)  # normal Tuesday
+
+    def test_verify_internal_secret(self) -> None:
+        with patch(
+            "app.api.dependencies.get_settings",
+            return_value=Settings(internal_secret="top-secret"),
+        ):
+            verify_internal_secret("top-secret")
+            with self.assertRaises(HTTPException) as ctx:
+                verify_internal_secret("wrong")
+            self.assertEqual(ctx.exception.status_code, 403)
+
+    async def test_internal_service_permissions_and_filtering(self) -> None:
+        session = AsyncMock()
+        redis = AsyncMock()
+        settings = Settings(developer_id=999)
+
+        group_repo = MagicMock()
+        group_repo.get_by_id = AsyncMock(
+            return_value=SimpleNamespace(
+                id=2, name="37/2", tg_chat_id=-100222, vk_peer_id=2000000002
+            )
+        )
+        group_repo.get_by_tg_chat_id = AsyncMock(
+            return_value=SimpleNamespace(
+                id=2, name="37/2", tg_chat_id=-100222, vk_peer_id=2000000002
+            )
+        )
+        group_repo.get_all_ordered_by_name = AsyncMock(return_value=[])
+
+        member_repo = MagicMock()
+        member_repo.get_members_with_users = AsyncMock(
+            return_value=[
+                (
+                    SimpleNamespace(id=10, full_name="Студент А", vk_user_id=501),
+                    SimpleNamespace(role="student"),
+                )
+            ]
+        )
+
+        user_repo = MagicMock()
+        user_repo.get_group_students = AsyncMock(
+            return_value=[SimpleNamespace(id=10, full_name="Студент А")]
+        )
+
+        att_repo = MagicMock()
+        # Includes a record for exempt student 99 which must be filtered out
+        att_repo.get_stats_for_month = AsyncMock(
+            return_value=[
+                SimpleNamespace(date="2026-12-08", user_id=10, status=1),
+                SimpleNamespace(date="2026-12-08", user_id=99, status=1),
+            ]
+        )
+
+        ovr_repo = MagicMock()
+        ovr_repo.get_for_group = AsyncMock(return_value=[])
+
+        schedule_repo = MagicMock()
+        schedule_repo.get_lessons_with_days = AsyncMock(return_value=[])
+
+        bridge_repo = MagicMock()
+        bridge_repo.get_links_from = AsyncMock(
+            return_value=[SimpleNamespace(tg_msg_id=500, vk_msg_id=12)]
+        )
+
+        duty_service = MagicMock()
+
+        svc = InternalService(
+            session=session,
+            redis=redis,
+            settings=settings,
+            group_repo=group_repo,
+            member_repo=member_repo,
+            user_repo=user_repo,
+            att_repo=att_repo,
+            ovr_repo=ovr_repo,
+            schedule_repo=schedule_repo,
+            bridge_repo=bridge_repo,
+            duty_service=duty_service,
+        )
+
+        # Headman of group 1 CANNOT fetch report for group 2
+        with patch(
+            "app.services.internal_service.get_user_permissions",
+            return_value={
+                "is_superadmin": False,
+                "groups": {"1": "headman"},
+                "full_name": "H1",
+            },
+        ):
+            with self.assertRaises(HTTPException) as ctx:
+                await svc.get_attendance_report(2026, 12, tg_user_id=101, group_id=2)
+            self.assertEqual(ctx.exception.status_code, 403)
+
+        # Headman of group 2 CAN fetch report for group 2, and exempt student 99 is excluded
+        with patch(
+            "app.services.internal_service.get_user_permissions",
+            return_value={
+                "is_superadmin": False,
+                "groups": {"2": "headman"},
+                "full_name": "H2",
+            },
+        ):
+            report = await svc.get_attendance_report(
+                2026, 12, tg_user_id=202, group_id=2
+            )
+            self.assertEqual(report.group_id, 2)
+            self.assertEqual(len(report.records), 1)
+            self.assertEqual(report.records[0].user_id, 10)
+            ovr_repo.get_for_group.assert_awaited_with(2)
+
+            vk_users = await svc.get_vk_names_users(tg_user_id=202, tg_chat_id=-100222)
+            self.assertEqual(vk_users.scope_name, "37/2")
+            self.assertEqual(len(vk_users.users), 1)
+
+    async def test_duty_service_undo_checks_permissions_before_delete(self) -> None:
+        session = AsyncMock()
+        duty_repo = MagicMock()
+        duty_repo.get_undo_data = AsyncMock(
+            return_value=[{"id": 10, "group_id": 2, "date": "2026-12-01"}]
+        )
+        duty_repo.delete_undo = AsyncMock(return_value=True)
+        duty_repo.restore = AsyncMock()
+
+        user_repo = MagicMock()
+        user_repo.get_by_ids = AsyncMock(
+            return_value=[SimpleNamespace(id=10, full_name="Студент А")]
+        )
+        group_repo = MagicMock()
+        group_repo.get_by_id = AsyncMock(
+            return_value=SimpleNamespace(id=2, vk_peer_id=2000000002)
+        )
+        audit_repo = MagicMock()
+        audit_repo.log_action = AsyncMock(return_value=None)
+
+        duty_svc = DutyService(
+            session=session,
+            duty_repo=duty_repo,
+            att_repo=MagicMock(),
+            ovr_repo=MagicMock(),
+            user_repo=user_repo,
+            group_repo=group_repo,
+            audit_repo=audit_repo,
+            settings=Settings(developer_id=999),
+        )
+
+        # Student or admin of group 1 gets 403 and WebUndo is NOT deleted
+        user_group1 = AuthUser(
+            id=101, full_name="Admin 1", groups_roles={"1": "headman"}
+        )
+        with self.assertRaises(HTTPException) as ctx:
+            await duty_svc.undo_duties("u1", user_group1)
+        self.assertEqual(ctx.exception.status_code, 403)
+        duty_repo.delete_undo.assert_not_awaited()
+
+        # Admin of group 2 succeeds and broadcasts WS updates
+        user_group2 = AuthUser(
+            id=202, full_name="Admin 2", groups_roles={"2": "headman"}
+        )
+        with (
+            patch(
+                "app.services.duty_service.WebSocketService.broadcast_duties",
+                new_callable=AsyncMock,
+            ) as mock_ws_duties,
+            patch(
+                "app.services.duty_service.WebSocketService.broadcast_new_log",
+                new_callable=AsyncMock,
+            ),
+        ):
+            res = await duty_svc.undo_duties("u1", user_group2)
+
+        self.assertEqual(res["status"], "ok")
+        self.assertEqual(res["group_id"], 2)
+        self.assertEqual(res["vk_peer_id"], 2000000002)
+        duty_repo.delete_undo.assert_awaited_once_with("u1")
+        duty_repo.restore.assert_awaited_once_with(2, 10, "2026-12-01")
+        mock_ws_duties.assert_awaited_once()
+
+
+if __name__ == "__main__":
+    unittest.main()

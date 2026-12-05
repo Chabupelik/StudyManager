@@ -42,5 +42,5 @@ disable_error_code = [
 ]
 
 [[tool.mypy.overrides]]
-module = ["tgbot.*", "migrations.*"]
+module = ["migrations.*"]
 ignore_errors = true

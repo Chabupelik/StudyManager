@@ -268,6 +268,98 @@ class DutyService:
 
         return {"status": "ok"}
 
+    async def undo_duties(self, undo_id: str, user: AuthUser) -> dict:
+        undo_data = await self.duty_repo.get_undo_data(undo_id)
+        if undo_data is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Undo record not found",
+            )
+
+        group_ids = {
+            int(item["group_id"])
+            for item in undo_data
+            if isinstance(item, dict) and item.get("group_id") is not None
+        }
+        if not group_ids:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid undo payload",
+            )
+
+        for gid in group_ids:
+            if not user.is_admin(gid):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Forbidden",
+                )
+
+        deleted = await self.duty_repo.delete_undo(undo_id)
+        if not deleted:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Undo record already processed",
+            )
+
+        student_ids: list[int] = []
+        for item in undo_data:
+            gid = int(item["group_id"])
+            uid = int(item["id"])
+            student_ids.append(uid)
+            await self.duty_repo.restore(gid, uid, item.get("date"))
+
+        users = await self.user_repo.get_by_ids(student_ids)
+        user_map = {u.id: u for u in users}
+        restored_names = [
+            user_map[uid].full_name.split()[0]
+            if uid in user_map and user_map[uid].full_name
+            else f"Пользователь {uid}"
+            for uid in student_ids
+        ]
+        admin_name = get_display_name(user)
+        log_entry = await self._log_action(
+            admin_name,
+            "Отмена дежурств",
+            f"Откат назначения: {', '.join(restored_names)}",
+            user.id,
+        )
+
+        await self.session.commit()
+
+        try:
+            await WebSocketService.broadcast_duties()
+            if log_entry:
+                created_at_val = (
+                    float(log_entry.created_at.timestamp())
+                    if hasattr(log_entry.created_at, "timestamp")
+                    else float(log_entry.created_at)
+                )
+                await WebSocketService.broadcast_new_log(
+                    {
+                        "id": log_entry.id,
+                        "admin_name": log_entry.admin_name,
+                        "action_type": log_entry.action_type,
+                        "details": log_entry.details,
+                        "created_at": created_at_val,
+                    }
+                )
+        except Exception as e:
+            logger.warning("Failed to broadcast duty undo events: %s", e)
+
+        primary_group_id = next(iter(group_ids))
+        group_obj = await self.group_repo.get_by_id(primary_group_id)
+        vk_peer_id = (
+            group_obj.vk_peer_id
+            if group_obj and group_obj.vk_peer_id
+            else (self.settings.vk_chat_peer_id or None)
+        )
+
+        return {
+            "status": "ok",
+            "group_id": primary_group_id,
+            "vk_peer_id": vk_peer_id,
+        }
+
 
 def get_duty_service(db: DbSession) -> DutyService:
     return DutyService(

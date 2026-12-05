@@ -3,7 +3,7 @@ from __future__ import annotations
 import calendar
 import json
 import logging
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Annotated
 
 import redis.asyncio as aioredis
@@ -74,6 +74,57 @@ def _compute_base_times_for_date_memory(
     return base_times
 
 
+def count_active_lessons_for_day(
+    day_date: date,
+    base_lessons: list[tuple[Lesson, int]],
+    canceled_set: set[tuple[str, str]],
+    added_set: set[tuple[str, str]],
+) -> int:
+    d_str = day_date.strftime("%Y-%m-%d")
+    wday = day_date.weekday()
+
+    base_times: set[str] = set()
+    excluded_times: set[str] = set()
+    for l, day in base_lessons:
+        if day != wday:
+            continue
+        if (l.valid_from is None or l.valid_from <= day_date) and (
+            l.valid_until is None or l.valid_until >= day_date
+        ):
+            t_str = l.start_time.strftime("%H:%M")
+            if getattr(l, "is_homeroom", 0) or getattr(l, "is_hidden", 0):
+                excluded_times.add(t_str)
+            else:
+                base_times.add(t_str)
+
+    count = sum(1 for t in base_times if (d_str, t) not in canceled_set)
+    count += sum(
+        1
+        for dt, t in added_set
+        if dt == d_str and t not in base_times and t not in excluded_times
+    )
+    return count
+
+
+def compute_inactive_month_days(
+    overrides: list[Override],
+    base_lessons: list[tuple[Lesson, int]],
+    year: int,
+    month: int,
+) -> list[int]:
+    _, last_day = calendar.monthrange(year, month)
+    canceled_set = {(o.date, o.time) for o in overrides if o.is_canceled}
+    added_set = {(o.date, o.time) for o in overrides if not o.is_canceled}
+    return [
+        day
+        for day in range(1, last_day + 1)
+        if count_active_lessons_for_day(
+            date(year, month, day), base_lessons, canceled_set, added_set
+        )
+        == 0
+    ]
+
+
 def compute_total_hours(
     overrides: list[Override],
     base_lessons: list[tuple[Lesson, int]],
@@ -89,22 +140,10 @@ def compute_total_hours(
     total = 0
     curr = start_dt
     while curr <= end_dt:
-        d_str = curr.strftime("%Y-%m-%d")
-        wday = curr.weekday()
-
-        base_times = set()
-        for l, day in base_lessons:
-            if day == wday:
-                if getattr(l, "is_homeroom", 0) or getattr(l, "is_hidden", 0):
-                    continue
-                if (l.valid_from is None or l.valid_from <= curr) and (
-                    l.valid_until is None or l.valid_until >= curr
-                ):
-                    base_times.add(l.start_time.strftime("%H:%M"))
-
-        count = sum(1 for t in base_times if (d_str, t) not in canceled_set)
-        count += sum(1 for (dt, t) in added_set if dt == d_str and t not in base_times)
-        total += count * 2
+        total += (
+            count_active_lessons_for_day(curr, base_lessons, canceled_set, added_set)
+            * 2
+        )
         curr += timedelta(days=1)
 
     return total

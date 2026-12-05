@@ -10,6 +10,10 @@ from app.repositories.base import BaseRepository
 class UserRepository(BaseRepository[User]):
     model = User
 
+    async def get_all_ordered(self) -> list[User]:
+        result = await self.session.execute(select(User).order_by(User.full_name))
+        return list(result.scalars().all())
+
     async def get_by_tg_id(self, tg_user_id: int) -> User | None:
         result = await self.session.execute(
             select(User).where(User.tg_user_id == tg_user_id)

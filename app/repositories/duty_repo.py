@@ -51,13 +51,24 @@ class DutyRepository(BaseRepository[Duty]):
         )
         self.session.add(undo)
 
-    async def pop_undo(self, undo_id: str) -> list | None:
+    async def get_undo_data(self, undo_id: str) -> list[dict] | None:
         result = await self.session.execute(
             select(WebUndo).where(WebUndo.undo_id == undo_id)
         )
         undo = result.scalar_one_or_none()
         if not undo:
             return None
-        data = json.loads(undo.data)
-        await self.session.delete(undo)
+        return json.loads(undo.data)
+
+    async def delete_undo(self, undo_id: str) -> bool:
+        result = await self.session.execute(
+            delete(WebUndo).where(WebUndo.undo_id == undo_id)
+        )
+        return bool(result.rowcount)
+
+    async def pop_undo(self, undo_id: str) -> list | None:
+        data = await self.get_undo_data(undo_id)
+        if data is None:
+            return None
+        await self.delete_undo(undo_id)
         return data

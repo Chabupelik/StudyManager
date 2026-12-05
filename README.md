@@ -8,7 +8,7 @@
 
 ## Архитектура
 
-Проект состоит из трёх частей: **Backend** (Python / FastAPI + PostgreSQL + Redis), **Mini App Frontend** (Vue 3 + TypeScript) и **Bot Worker** (`tgbot/bot.py` на Aiogram 3 + VK LongPoll).
+Проект состоит из трёх частей: **Backend** (Python / FastAPI + PostgreSQL + Redis), **Mini App Frontend** (Vue 3 + TypeScript) и **Bot Worker** (`tgbot/` на Aiogram 3 + VK LongPoll).
 
 ```text
 ┌────────────────────────────────────────────────────────────────────────┐
@@ -29,12 +29,13 @@
 │          PostgreSQL 16          │   │             Redis 7              │
 │ Группы, пары, посещаемость,     │   │ Кэш прав, расписания и стат.,    │
 │ дежурства, журнал, мост чатов   │   │ распределённые блокировки        │
-└───────────────────▲─────────────┘   └──────────────────────────────────┘
-                    │ asyncpg pool
+└─────────────────────────────────┘   └──────────────────────────────────┘
+                    ▲
+                    │ HTTP /internal/* (X-Internal-Secret)
 ┌───────────────────┴────────────────────────────────────────────────────┐
-│                       Bot Worker (tgbot/bot.py)                        │
+│                       Bot Worker (tgbot/main.py)                       │
 │    Aiogram 3 + VK LongPoll  │  Excel-ведомости  │  Мост TG <-> VK      │
-│    Уведомления о дежурствах и откат (POST /internal/broadcast_duties)  │
+│    Routers -> Services -> BackendApiRepository / VkApiRepository       │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -66,9 +67,9 @@
 
 ---
 
-## Telegram и VK-бот (`tgbot/bot.py`)
+## Telegram и VK-бот (`tgbot/`)
 
-Бот запускается на polling (`aiogram`) и при заданном `VK_TOKEN` параллельно держит `VK LongPoll` для групп, у которых заполнены `tg_chat_id` и `vk_peer_id` (карта чатов и имена пользователей обновляются из PostgreSQL каждые 10 секунд).
+Бот организован по слоям (`routers` с однострочными хендлерами и `ResponseMiddleware` поверх `BotReply`, `services`, `repositories`, `filters`, `middlewares`, `schemas`, `utils`) и работает исключительно через внутренний HTTP API бэкенда (`/internal/*` с заголовком `X-Internal-Secret`) без прямых SQL-запросов. При заданном `VK_TOKEN` параллельно запускается `VK LongPoll` для групп с заполненными `tg_chat_id` и `vk_peer_id` (контекст групп и имён синхронизируется с бэкендом каждые 15 секунд).
 
 * **Мост TG ↔ VK:** пересылает сообщения в обе стороны (текст, ответы, пересланные сообщения, фото и альбомы, документы, голосовые сообщения, видео, стикеры), сохраняет связку ID в таблице `message_bridge` и переносит редактирование текста.
 * **Команды (доступны `headman`, `deputy`, `curator` и `is_superadmin`):**
@@ -86,7 +87,7 @@
   * **VK Mini App:** заголовок `X-VK-Sign` проверяется через `HMAC-SHA256` по отсортированным параметрам `vk_*` с ключом `VK_PROTECTED_KEY`.
   * **WebSocket:** при подключении к `/ws` клиент передаёт те же данные авторизации первым сообщением. При открытии фронтенда в обычном браузере без контекста Telegram/VK показывается экран закрытого доступа.
 * **Роли и аудит:** значимые операции (изменение отметок, замен, дежурств, подключения к WS) пишутся в `action_logs` (хранятся 7 дней) и транслируются в админ-панель. Действия `DEVELOPER_ID` не логируются и скрыты в списке онлайна (`admins_online`); только разработчик может удалять записи журнала и пользоваться встроенным меню переключения ролей / консолью логов в UI.
-* **Внутренний эндпоинт:** `POST /internal/broadcast_duties` проверяет заголовок `X-Internal-Secret`, если переменная `INTERNAL_SECRET` задана (текущая реализация `tgbot/bot.py` отправляет запрос без этого заголовка).
+* **Внутренние эндпоинты (`/internal/*`):** защищены заголовком `X-Internal-Secret`, если переменная `INTERNAL_SECRET` задана (`BackendApiRepository` бота передаёт его автоматически).
 
 ---
 
@@ -97,7 +98,7 @@
 | **Backend** | Python 3.12, FastAPI, Uvicorn, Pydantic v2, `pydantic-settings`, SQLAlchemy 2.0 (Async), `asyncpg`, `httpx`, `zoneinfo` (`Europe/Moscow`) |
 | **БД и кэш** | PostgreSQL 16, Redis 7, Alembic |
 | **Mini App Frontend** | Vue 3, TypeScript (`vue-tsc`), Vite, Pinia, Tailwind CSS, `lucide-vue-next`, `@vkontakte/vk-bridge` (навигация через Pinia store и `<KeepAlive>`, без Vue Router) |
-| **Bot Worker** | Python 3.11, Aiogram 3, `aiohttp`, `asyncpg`, `openpyxl`, `pytz`, VK API (LongPoll) |
+| **Bot Worker** | Python 3.12, Aiogram 3, `aiohttp`, `openpyxl`, `python-dotenv`, VK API (LongPoll) |
 | **Инфраструктура и проверки** | Docker, Docker Compose, GitHub Actions, Nginx, Ruff, Mypy |
 
 ---

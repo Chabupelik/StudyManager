@@ -4,13 +4,42 @@ from collections.abc import Sequence
 
 from sqlalchemy import select
 
-from app.models.group_member import GroupMember
+from app.models.group_member import GroupMember, MemberRole
 from app.models.user import User
 from app.repositories.base import BaseRepository
 
 
 class GroupMemberRepository(BaseRepository[GroupMember]):
     model = GroupMember
+
+    async def get_all_admin_tg_ids(self) -> list[tuple[int, int]]:
+        stmt = (
+            select(GroupMember.group_id, User.tg_user_id)
+            .join(User, GroupMember.user_id == User.id)
+            .where(
+                GroupMember.role.in_(
+                    [MemberRole.headman, MemberRole.deputy, MemberRole.curator]
+                ),
+                User.tg_user_id.is_not(None),
+            )
+        )
+        result = await self.session.execute(stmt)
+        return [
+            (int(gid), int(tg_id)) for gid, tg_id in result.all() if tg_id is not None
+        ]
+
+    async def get_users_for_groups(self, group_ids: Sequence[int]) -> list[User]:
+        if not group_ids:
+            return []
+        stmt = (
+            select(User)
+            .join(GroupMember, GroupMember.user_id == User.id)
+            .where(GroupMember.group_id.in_(group_ids))
+            .distinct()
+            .order_by(User.full_name)
+        )
+        result = await self.session.execute(stmt)
+        return list(result.scalars().all())
 
     async def get_members_with_users(
         self, group_id: int

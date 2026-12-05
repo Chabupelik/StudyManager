@@ -17,6 +17,12 @@ class GroupRepository(BaseRepository[Group]):
         result = await self.session.execute(select(Group).where(Group.name == name))
         return result.scalar_one_or_none()
 
+    async def get_by_tg_chat_id(self, tg_chat_id: int) -> Group | None:
+        result = await self.session.execute(
+            select(Group).where(Group.tg_chat_id == tg_chat_id)
+        )
+        return result.scalar_one_or_none()
+
     async def get_all_ordered_by_name(self) -> Sequence[Group]:
         result = await self.session.execute(select(Group).order_by(Group.name))
         return result.scalars().all()

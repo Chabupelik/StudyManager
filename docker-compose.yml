@@ -61,12 +61,9 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
-      POSTGRES_HOST: db
       BACKEND_URL: http://backend:8000
       TZ: Europe/Moscow
     depends_on:
-      db:
-        condition: service_healthy
       backend:
         condition: service_started
 

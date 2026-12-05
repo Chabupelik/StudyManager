@@ -1,8 +1,4 @@
-aiogram
-python-dotenv
-pytz
-openpyxl
-aiohttp
-cryptography
-asyncpg
-sqlalchemy
+aiogram>=3.13.0
+aiohttp>=3.10.0
+openpyxl>=3.1.0
+python-dotenv>=1.0.1
