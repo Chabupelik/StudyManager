@@ -206,6 +206,7 @@
   ruff check .
   ruff format --check .
   mypy app tgbot --ignore-missing-imports
+  python -m pytest -v tests tgbot/tests
   cd frontend && npx vue-tsc --noEmit && npm run build
   ```
 

@@ -3,10 +3,11 @@ name: CI/CD Pipeline
 on:
   push:
     branches: ["main"]
+  workflow_dispatch:
 
 jobs:
-  lint-python:
-    name: "Python - ruff + mypy"
+  test-bot:
+    name: "Telegram Bot - ruff + mypy + pytest"
     runs-on: ubuntu-latest
     outputs:
       start_time: ${{ steps.timer.outputs.start_time }}
@@ -22,28 +23,63 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: |
+            tgbot/requirements.txt
+            requirements-dev.txt
 
-      - name: Install linter tools
-        run: pip install ruff mypy
+      - name: Install bot dependencies & QA tools
+        run: pip install -q -r tgbot/requirements.txt -r requirements-dev.txt
 
       - name: ruff check & format
         run: |
-          ruff check .
-          ruff format --check .
+          ruff check tgbot
+          ruff format --check tgbot
 
       - name: mypy check
-        run: mypy app tgbot --ignore-missing-imports
+        run: mypy tgbot --ignore-missing-imports
 
-  build-and-deploy:
-    name: "Build Frontend & Deploy"
+      - name: pytest check
+        run: python -m pytest -v tgbot/tests
+
+  test-backend:
+    name: "Backend - ruff + mypy + pytest"
     runs-on: ubuntu-latest
-    needs: [lint-python]
-
     steps:
       - name: Check out code
         uses: actions/checkout@v4
 
-      - name: Set up Node.js
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install backend dependencies & QA tools
+        run: pip install -q -r requirements.txt -r requirements-dev.txt
+
+      - name: ruff check & format
+        run: |
+          ruff check app tests migrations
+          ruff format --check app tests migrations
+
+      - name: mypy check
+        run: mypy app --ignore-missing-imports
+
+      - name: pytest check
+        run: python -m pytest -v tests
+
+  build-frontend:
+    name: "Frontend - vue-tsc + Vite build"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
         uses: actions/setup-node@v4
         with:
           node-version: "20"
@@ -56,6 +92,25 @@ jobs:
           npm ci
           npx vue-tsc --noEmit
           npm run build
+
+      - name: Upload frontend dist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+          retention-days: 1
+
+  deploy:
+    name: "Deploy Backend, Bot & Frontend to VPS"
+    runs-on: ubuntu-latest
+    needs: [test-bot, test-backend, build-frontend]
+
+    steps:
+      - name: Download built frontend dist
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
 
       - name: Deploy containers and prepare dist dir
         uses: appleboy/ssh-action@v1.0.3
@@ -89,7 +144,7 @@ jobs:
   notify:
     name: "Telegram notification"
     runs-on: ubuntu-latest
-    needs: [lint-python, build-and-deploy]
+    needs: [test-bot, test-backend, build-frontend, deploy]
     if: always()
     steps:
       - name: Send Telegram message
@@ -103,9 +158,11 @@ jobs:
           COMMIT_MSG: ${{ github.event.head_commit.message }}
           ACTOR: ${{ github.actor }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          LINT_STATUS: ${{ needs.lint-python.result }}
-          DEPLOY_STATUS: ${{ needs.build-and-deploy.result }}
-          START_TIME: ${{ needs.lint-python.outputs.start_time }}
+          BOT_STATUS: ${{ needs.test-bot.result }}
+          BACKEND_STATUS: ${{ needs.test-backend.result }}
+          FRONTEND_STATUS: ${{ needs.build-frontend.result }}
+          DEPLOY_STATUS: ${{ needs.deploy.result }}
+          START_TIME: ${{ needs.test-bot.outputs.start_time }}
         run: |
           REPO_NAME="${REPO_NAME:-${GITHUB_REPOSITORY#*/}}"
           SHORT_SHA="${COMMIT_SHA:0:7}"
@@ -128,11 +185,15 @@ jobs:
 
           if [ "$DEPLOY_STATUS" = "success" ]; then
             STATUS_TEXT="✅ <b>Задеплоено успешно</b>"
-          elif [ "$LINT_STATUS" = "failure" ]; then
-            STATUS_TEXT="❌ <b>Упал линтер / mypy</b>"
+          elif [ "$BOT_STATUS" = "failure" ]; then
+            STATUS_TEXT="❌ <b>Упали проверки бота (ruff / mypy / pytest)</b>"
+          elif [ "$BACKEND_STATUS" = "failure" ]; then
+            STATUS_TEXT="❌ <b>Упали проверки backend (ruff / mypy / pytest)</b>"
+          elif [ "$FRONTEND_STATUS" = "failure" ]; then
+            STATUS_TEXT="❌ <b>Ошибка сборки frontend (vue-tsc / vite)</b>"
           elif [ "$DEPLOY_STATUS" = "failure" ]; then
-            STATUS_TEXT="❌ <b>Деплой / билд упал</b>"
-          elif [ "$LINT_STATUS" = "cancelled" ] || [ "$DEPLOY_STATUS" = "cancelled" ]; then
+            STATUS_TEXT="❌ <b>Деплой на VPS упал</b>"
+          elif [ "$BOT_STATUS" = "cancelled" ] || [ "$BACKEND_STATUS" = "cancelled" ] || [ "$FRONTEND_STATUS" = "cancelled" ] || [ "$DEPLOY_STATUS" = "cancelled" ]; then
             STATUS_TEXT="⚠️ <b>Пайплайн отменён</b>"
           else
             STATUS_TEXT="❌ <b>Пайплайн завершился с ошибкой</b>"
@@ -157,7 +218,9 @@ jobs:
           START_FMT=$(TZ="Europe/Moscow" date -d "@${START_TS}" +"%H:%M:%S")
           END_FMT=$(TZ="Europe/Moscow" date -d "@${END_TS}" +"%H:%M:%S")
 
-          LINT_TEXT=$(fmt_status "$LINT_STATUS")
+          BOT_TEXT=$(fmt_status "$BOT_STATUS")
+          BACKEND_TEXT=$(fmt_status "$BACKEND_STATUS")
+          FRONTEND_TEXT=$(fmt_status "$FRONTEND_STATUS")
           DEPLOY_TEXT=$(fmt_status "$DEPLOY_STATUS")
 
           NL=$'\n'
@@ -168,8 +231,10 @@ jobs:
           MSG="${MSG}💬 <b>Инфо:</b> $(esc "$CLEAN_MSG")${NL}"
           MSG="${MSG}👤 <b>Автор:</b> $(esc "$ACTOR")${NL}${NL}"
           MSG="${MSG}📊 <b>Этапы:</b>${NL}"
-          MSG="${MSG}• Линтер (ruff / mypy): ${LINT_TEXT}${NL}"
-          MSG="${MSG}• Сборка и деплой: ${DEPLOY_TEXT}${NL}${NL}"
+          MSG="${MSG}• Bot (ruff / mypy / pytest): ${BOT_TEXT}${NL}"
+          MSG="${MSG}• Backend (ruff / mypy / pytest): ${BACKEND_TEXT}${NL}"
+          MSG="${MSG}• Frontend (vue-tsc / vite): ${FRONTEND_TEXT}${NL}"
+          MSG="${MSG}• Деплой на VPS: ${DEPLOY_TEXT}${NL}${NL}"
           MSG="${MSG}⏱ <b>Время:</b> ${START_FMT} → ${END_FMT} МСК (${DURATION_TEXT})${NL}"
           MSG="${MSG}🔗 <a href=\"${RUN_URL}\">Открыть в GitHub Actions</a>"
 
