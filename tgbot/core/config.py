@@ -24,7 +24,7 @@ class BotSettings:
     vk_token: str
     vk_group_id: int
     vk_api_version: str = "5.199"
-    context_refresh_interval: int = 15
+    context_refresh_interval: int = 60
 
 
 @lru_cache
@@ -40,6 +40,6 @@ def get_settings() -> BotSettings:
         vk_group_id=_parse_int(os.getenv("VK_GROUP_ID"), 0),
         vk_api_version=os.getenv("VK_API_VERSION", "5.199").strip() or "5.199",
         context_refresh_interval=max(
-            5, _parse_int(os.getenv("BOT_CONTEXT_REFRESH_SECONDS"), 15)
+            5, _parse_int(os.getenv("BOT_CONTEXT_REFRESH_SECONDS"), 60)
         ),
     )

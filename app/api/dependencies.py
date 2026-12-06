@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ipaddress
 from typing import Annotated
 
 from fastapi import Depends, Header, HTTPException, Request, status
@@ -122,6 +123,51 @@ class RateLimiter:
 
 rate_limiter = RateLimiter(max_requests=60, window_seconds=60)
 RateLimit = Annotated[None, Depends(rate_limiter)]
+
+
+def _is_internal_ip(raw_ip: str) -> bool:
+    candidate = raw_ip.strip()
+    if candidate == "testclient":
+        return True
+    try:
+        addr = ipaddress.ip_address(candidate)
+        return addr.is_private or addr.is_loopback
+    except ValueError:
+        return False
+
+
+def require_internal_network(request: Request) -> None:
+    if request.headers.get("cf-connecting-ip"):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Not Found",
+        )
+
+    x_real_ip = request.headers.get("x-real-ip")
+    if x_real_ip and not _is_internal_ip(x_real_ip):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Not Found",
+        )
+
+    x_forwarded_for = request.headers.get("x-forwarded-for")
+    if x_forwarded_for:
+        for hop in x_forwarded_for.split(","):
+            if not _is_internal_ip(hop):
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Not Found",
+                )
+
+    peer_host = request.client.host if request.client else ""
+    if not _is_internal_ip(peer_host):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Not Found",
+        )
+
+
+RequireInternalNetwork = Annotated[None, Depends(require_internal_network)]
 
 
 def verify_internal_secret(

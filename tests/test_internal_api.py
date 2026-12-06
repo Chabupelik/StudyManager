@@ -6,13 +6,16 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from fastapi import HTTPException
+from fastapi.testclient import TestClient
 
-from app.api.dependencies import verify_internal_secret
+from app.api.dependencies import require_internal_network, verify_internal_secret
 from app.core.config import Settings
+from app.main import app as fastapi_app
 from app.models.override import Override
 from app.models.schedule_new import Lesson
+from app.schemas.internal import BotContextResponse
 from app.services.duty_service import DutyService
-from app.services.internal_service import InternalService
+from app.services.internal_service import InternalService, get_internal_service
 from app.services.stats_service import compute_inactive_month_days
 from app.services.user_service import AuthUser
 
@@ -87,6 +90,94 @@ class InternalApiAndStatsTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(HTTPException) as ctx:
                 verify_internal_secret("wrong")
             self.assertEqual(ctx.exception.status_code, 403)
+
+    def test_require_internal_network_and_quiet_logs(self) -> None:
+        # Allowed: local / private Docker IP without proxy headers
+        local_req = SimpleNamespace(
+            headers={}, client=SimpleNamespace(host="172.30.0.1")
+        )
+        require_internal_network(local_req)  # type: ignore[arg-type]
+
+        # Blocked (404): Cloudflare header, public X-Real-IP, spoofed X-Forwarded-For, public peer
+        blocked_requests = [
+            SimpleNamespace(
+                headers={"cf-connecting-ip": "1.2.3.4"},
+                client=SimpleNamespace(host="172.30.0.1"),
+            ),
+            SimpleNamespace(
+                headers={"x-real-ip": "8.8.8.8"},
+                client=SimpleNamespace(host="172.30.0.1"),
+            ),
+            SimpleNamespace(
+                headers={"x-forwarded-for": "127.0.0.1, 8.8.8.8"},
+                client=SimpleNamespace(host="172.30.0.1"),
+            ),
+            SimpleNamespace(
+                headers={},
+                client=SimpleNamespace(host="8.8.8.8"),
+            ),
+        ]
+        for req in blocked_requests:
+            with self.assertRaises(HTTPException) as ctx:
+                require_internal_network(req)  # type: ignore[arg-type]
+            self.assertEqual(ctx.exception.status_code, 404)
+
+        client = TestClient(fastapi_app)
+        with self.assertLogs("studymanager_api", level="INFO") as logs:
+            # /health internal -> 200 (quiet)
+            r_health = client.get("/health")
+            self.assertEqual(r_health.status_code, 200)
+
+            # /health external -> 404 (logged)
+            r_ext_health = client.get("/health", headers={"X-Forwarded-For": "8.8.8.8"})
+            self.assertEqual(r_ext_health.status_code, 404)
+
+            # /ready external -> 404 (logged)
+            r_ext_ready = client.get("/ready", headers={"CF-Connecting-IP": "1.2.3.4"})
+            self.assertEqual(r_ext_ready.status_code, 404)
+
+        log_output = "\n".join(logs.output)
+        self.assertNotIn('"GET /health" 200', log_output)
+        self.assertIn('"GET /health" 404', log_output)
+        self.assertIn('"GET /ready" 404', log_output)
+
+        # /internal/bot/context 200 is quiet; 403 is still logged
+        fake_internal_svc = MagicMock()
+        fake_internal_svc.get_bot_context = AsyncMock(
+            return_value=BotContextResponse(
+                groups=[],
+                tg_names={},
+                vk_names={},
+                superadmin_tg_ids=[],
+                group_admin_tg_ids={},
+            )
+        )
+        fastapi_app.dependency_overrides[get_internal_service] = lambda: (
+            fake_internal_svc
+        )
+        try:
+            with (
+                patch(
+                    "app.api.dependencies.get_settings",
+                    return_value=Settings(internal_secret="sec"),
+                ),
+                self.assertLogs("studymanager_api", level="INFO") as ctx_logs,
+            ):
+                ok_ctx = client.get(
+                    "/internal/bot/context", headers={"X-Internal-Secret": "sec"}
+                )
+                self.assertEqual(ok_ctx.status_code, 200)
+
+                bad_ctx = client.get(
+                    "/internal/bot/context", headers={"X-Internal-Secret": "bad"}
+                )
+                self.assertEqual(bad_ctx.status_code, 403)
+        finally:
+            fastapi_app.dependency_overrides.pop(get_internal_service, None)
+
+        ctx_log_output = "\n".join(ctx_logs.output)
+        self.assertNotIn('"GET /internal/bot/context" 200', ctx_log_output)
+        self.assertIn('"GET /internal/bot/context" 403', ctx_log_output)
 
     async def test_internal_service_permissions_and_filtering(self) -> None:
         session = AsyncMock()

@@ -5,7 +5,7 @@ import sys
 import time
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request, Response, status
+from fastapi import Depends, FastAPI, Request, Response, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -13,7 +13,7 @@ from pydantic import ValidationError
 from sqlalchemy import text
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.api.dependencies import get_client_ip
+from app.api.dependencies import get_client_ip, require_internal_network
 from app.api.v1 import (
     admin,
     attendance,
@@ -80,13 +80,17 @@ app.add_middleware(
 )
 
 
+_QUIET_LOG_PATHS = frozenset({"/health", "/ready", "/internal/bot/context"})
+
+
 @app.middleware("http")
 async def log_requests_middleware(request: Request, call_next):
-    if request.url.path in ("/api/ping", "/health"):
-        return await call_next(request)
-
     start_time = time.time()
     response: Response = await call_next(request)
+
+    if request.url.path in _QUIET_LOG_PATHS and response.status_code < 400:
+        return response
+
     process_time_ms = (time.time() - start_time) * 1000
     client_ip = get_client_ip(request)
     url_path = (
@@ -155,10 +159,8 @@ async def global_exception_handler(request: Request, exc: Exception):
     "/health",
     response_model=ResponseOK[dict],
     summary="Liveness check",
-)
-@app.get(
-    "/api/ping",
-    summary="Legacy ping check",
+    dependencies=[Depends(require_internal_network)],
+    include_in_schema=False,
 )
 async def health_check():
     return ResponseOK(data={"message": "API is alive"})
@@ -168,6 +170,8 @@ async def health_check():
     "/ready",
     response_model=ResponseOK[dict],
     summary="Readiness check",
+    dependencies=[Depends(require_internal_network)],
+    include_in_schema=False,
 )
 async def ready_check(
     db: DbSession,
