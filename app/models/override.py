@@ -20,4 +20,5 @@ class Override(Base):
     time: Mapped[str] = mapped_column(String(5), nullable=False)
     new_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     new_teacher: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    new_classroom: Mapped[str | None] = mapped_column(String(50), nullable=True)
     is_canceled: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0)

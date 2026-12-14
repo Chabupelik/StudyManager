@@ -42,6 +42,16 @@ def _parse_date(date: str) -> datetime:
         )
 
 
+def _parse_time(time_str: str) -> str:
+    try:
+        return datetime.strptime(time_str, "%H:%M").strftime("%H:%M")
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid time format: {time_str!r}",
+        )
+
+
 async def _log_schedule_action(
     admin_name: str, action_type: str, details: str, user_id: int
 ) -> None:
@@ -134,6 +144,10 @@ async def build_schedule(
             continue
         ovr = override_map.get(t)
         effective_name = ovr.new_name if ovr and ovr.new_name else lesson["name"]
+        if ovr is not None and ovr.new_classroom is not None:
+            effective_classroom = ovr.new_classroom.strip() or None
+        else:
+            effective_classroom = lesson.get("classroom")
         is_hr = bool(lesson.get("is_homeroom"))
         temp.append(
             {
@@ -144,25 +158,32 @@ async def build_schedule(
                     if ovr and ovr.new_teacher
                     else lesson.get("teacher") or "Не назначен"
                 ),
-                "classroom": lesson.get("classroom"),
+                "classroom": effective_classroom,
                 "canceled": bool(ovr and ovr.is_canceled),
                 "absent_count": absent_counts.get(t, 0),
                 "is_homeroom": is_hr,
+                "is_custom": False,
             }
         )
 
     for t, ovr in override_map.items():
         if t not in processed_times:
             effective_name = ovr.new_name or "Без названия"
+            effective_classroom = (
+                ovr.new_classroom.strip() or None
+                if ovr.new_classroom is not None
+                else None
+            )
             temp.append(
                 {
                     "time": t,
                     "name": effective_name,
                     "teacher": ovr.new_teacher or "Не назначен",
-                    "classroom": None,
+                    "classroom": effective_classroom,
                     "canceled": bool(ovr.is_canceled),
                     "absent_count": absent_counts.get(t, 0),
                     "is_homeroom": False,
+                    "is_custom": True,
                 }
             )
 
@@ -246,6 +267,28 @@ class ScheduleService:
                     "Redis invalidate base schedule failed for %s: %s", group_id, e
                 )
 
+    async def _invalidate_stats_cache(self, group_id: int) -> None:
+        from app.services.stats_service import invalidate_group_stats_cache
+
+        await invalidate_group_stats_cache(self.redis, group_id)
+
+    def _resolve_target_group_id(
+        self, group_id: int | None, current_user: AuthUser
+    ) -> int:
+        if not current_user.groups_roles and not current_user.is_superadmin:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden"
+            )
+        return (
+            group_id
+            if group_id
+            else (
+                int(next(iter(current_user.groups_roles.keys())))
+                if current_user.groups_roles
+                else 1
+            )
+        )
+
     def _check_can_view(self, group_id: int, user: AuthUser) -> None:
         if not user.is_superadmin and str(group_id) not in user.groups_roles:
             raise HTTPException(
@@ -305,45 +348,207 @@ class ScheduleService:
         current_user: AuthUser,
         background_tasks: BackgroundTasks,
     ) -> dict:
-        if not current_user.groups_roles and not current_user.is_superadmin:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden"
-            )
-
-        target_group_id = (
-            data.group_id
-            if data.group_id
-            else (
-                int(next(iter(current_user.groups_roles.keys())))
-                if current_user.groups_roles
-                else 1
-            )
-        )
-
+        target_group_id = self._resolve_target_group_id(data.group_id, current_user)
         self._check_can_manage(target_group_id, current_user)
 
-        await self.ovr_repo.upsert(
-            group_id=target_group_id,
-            date=data.date,
-            time=data.time,
-            new_name=data.new_name,
-            new_teacher=data.new_teacher,
-            is_canceled=data.is_canceled,
-        )
+        overrides = await self.ovr_repo.get_for_date(target_group_id, data.date)
+        override_map = {o.time: o for o in overrides}
 
-        if data.is_canceled == 1:
-            await self.att_repo.delete_for_lesson(target_group_id, data.date, data.time)
+        target_time = data.new_time or data.time
+        is_moving = target_time != data.time
+
+        if not is_moving:
+            existing_ovr = override_map.get(data.time)
+            if "new_classroom" in data.model_fields_set:
+                effective_classroom = (
+                    data.new_classroom.strip()
+                    if data.new_classroom is not None
+                    else None
+                )
+            else:
+                effective_classroom = (
+                    existing_ovr.new_classroom if existing_ovr else None
+                )
+
+            if "new_teacher" in data.model_fields_set:
+                effective_teacher = data.new_teacher
+            else:
+                effective_teacher = existing_ovr.new_teacher if existing_ovr else None
+
+            await self.ovr_repo.upsert(
+                group_id=target_group_id,
+                date=data.date,
+                time=data.time,
+                new_name=data.new_name,
+                new_teacher=effective_teacher,
+                is_canceled=data.is_canceled,
+                new_classroom=effective_classroom,
+            )
+
+            if data.is_canceled == 1:
+                await self.att_repo.delete_for_lesson(
+                    target_group_id, data.date, data.time
+                )
+
+            action = "Отмена пары" if data.is_canceled else "Замена пары"
+            details = f"{data.date} {data.time} → {data.new_name}"
+        else:
+            base_lessons = await get_base_lessons_for_date(
+                self.session, target_group_id, data.date
+            )
+            base_map = {l["time"]: l for l in base_lessons}
+
+            if target_time in base_map:
+                if base_map[target_time].get("is_hidden"):
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail="На это время уже есть скрытая пара в базовом расписании",
+                    )
+                target_ovr = override_map.get(target_time)
+                if target_ovr is None or not target_ovr.is_canceled:
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail="На это время уже запланирована другая пара",
+                    )
+            elif (
+                target_time in override_map
+                and not override_map[target_time].is_canceled
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="На это время уже запланирована другая пара",
+                )
+
+            old_ovr = override_map.get(data.time)
+            old_base = base_map.get(data.time)
+
+            effective_name = (
+                data.new_name
+                if data.new_name
+                else (
+                    old_ovr.new_name
+                    if old_ovr and old_ovr.new_name
+                    else (old_base["name"] if old_base else None)
+                )
+            )
+            effective_teacher = (
+                data.new_teacher
+                if "new_teacher" in data.model_fields_set
+                else (
+                    old_ovr.new_teacher
+                    if old_ovr
+                    else (old_base["teacher"] if old_base else None)
+                )
+            )
+            if "new_classroom" in data.model_fields_set:
+                effective_classroom = (
+                    data.new_classroom.strip()
+                    if data.new_classroom is not None
+                    else None
+                )
+            elif old_ovr is not None and old_ovr.new_classroom is not None:
+                effective_classroom = old_ovr.new_classroom
+            elif old_base is not None:
+                effective_classroom = old_base.get("classroom")
+            else:
+                effective_classroom = None
+
+            if data.is_canceled == 1:
+                await self.att_repo.delete_for_lesson(
+                    target_group_id, data.date, data.time
+                )
+                await self.att_repo.delete_for_lesson(
+                    target_group_id, data.date, target_time
+                )
+            else:
+                await self.att_repo.move_lesson_time(
+                    target_group_id, data.date, data.time, target_time
+                )
+
+            if data.time in base_map and not base_map[data.time].get("is_hidden"):
+                await self.ovr_repo.upsert(
+                    group_id=target_group_id,
+                    date=data.date,
+                    time=data.time,
+                    new_name=None,
+                    new_teacher=None,
+                    new_classroom=None,
+                    is_canceled=1,
+                )
+            else:
+                await self.ovr_repo.delete_for_slot(
+                    target_group_id, data.date, data.time
+                )
+
+            await self.ovr_repo.upsert(
+                group_id=target_group_id,
+                date=data.date,
+                time=target_time,
+                new_name=effective_name,
+                new_teacher=effective_teacher,
+                new_classroom=effective_classroom,
+                is_canceled=data.is_canceled,
+            )
+
+            action = "Перенос пары"
+            details = f"{data.date} {data.time} → {target_time} ({effective_name})"
 
         await self.session.commit()
+        await self._invalidate_stats_cache(target_group_id)
         await WebSocketService.broadcast_override(data.date)
 
         admin_name = get_display_name(current_user)
-        action = "Отмена пары" if data.is_canceled else "Замена пары"
         background_tasks.add_task(
             _log_schedule_action,
             admin_name,
             action,
-            f"{data.date} {data.time} → {data.new_name}",
+            details,
+            current_user.id,
+        )
+        return {"status": "ok"}
+
+    async def delete_override(
+        self,
+        date: str,
+        time: str,
+        current_user: AuthUser,
+        background_tasks: BackgroundTasks,
+        group_id: int | None = None,
+    ) -> dict:
+        _parse_date(date)
+        canonical_time = _parse_time(time)
+        target_group_id = self._resolve_target_group_id(group_id, current_user)
+        self._check_can_manage(target_group_id, current_user)
+
+        base_lessons = await get_base_lessons_for_date(
+            self.session, target_group_id, date
+        )
+        active_base_times = {l["time"] for l in base_lessons if not l.get("is_hidden")}
+        if canonical_time in active_base_times:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Пару из основного расписания нельзя удалить, её можно только отменить",
+            )
+
+        existing = await self.ovr_repo.get_one(target_group_id, date, canonical_time)
+        if existing is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Override not found",
+            )
+
+        await self.ovr_repo.delete_for_slot(target_group_id, date, canonical_time)
+        await self.att_repo.delete_for_lesson(target_group_id, date, canonical_time)
+        await self.session.commit()
+        await self._invalidate_stats_cache(target_group_id)
+        await WebSocketService.broadcast_override(date)
+
+        admin_name = get_display_name(current_user)
+        background_tasks.add_task(
+            _log_schedule_action,
+            admin_name,
+            "Удаление пары",
+            f"{date} {canonical_time} ({existing.new_name or 'Без названия'})",
             current_user.id,
         )
         return {"status": "ok"}

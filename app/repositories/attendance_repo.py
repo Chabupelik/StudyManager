@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.models.attendance import Attendance
@@ -101,6 +101,22 @@ class AttendanceRepository(BaseRepository):
                 Attendance.date == date,
                 Attendance.time == time,
             )
+        )
+
+    async def move_lesson_time(
+        self, group_id: int, date: str, old_time: str, new_time: str
+    ) -> None:
+        if old_time == new_time:
+            return
+        await self.delete_for_lesson(group_id, date, new_time)
+        await self.session.execute(
+            update(Attendance)
+            .where(
+                Attendance.group_id == group_id,
+                Attendance.date == date,
+                Attendance.time == old_time,
+            )
+            .values(time=new_time)
         )
 
     async def get_all_stats(self, group_id: int) -> list[Attendance]:

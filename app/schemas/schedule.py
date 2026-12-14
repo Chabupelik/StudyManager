@@ -14,6 +14,7 @@ class LessonResponse(BaseModel):
     is_current: bool
     classroom: str | None = None
     is_homeroom: bool = False
+    is_custom: bool = False
     lesson_number: int | None = None
 
 
@@ -25,19 +26,30 @@ class ScheduleResponse(BaseModel):
 class OverrideUpdateRequest(BaseModel):
     date: str
     time: str
+    new_time: str | None = None
     group_id: int | None = None
     new_name: str | None = None
     new_teacher: str | None = None
+    new_classroom: str | None = Field(default=None, max_length=50)
     is_canceled: int
 
     @field_validator("time")
     @classmethod
     def validate_time(cls, v: str) -> str:
         try:
-            datetime.strptime(v, "%H:%M")
+            return datetime.strptime(v, "%H:%M").strftime("%H:%M")
         except ValueError:
             raise ValueError("Time must be in HH:MM format")
-        return v
+
+    @field_validator("new_time")
+    @classmethod
+    def validate_new_time(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        try:
+            return datetime.strptime(v, "%H:%M").strftime("%H:%M")
+        except ValueError:
+            raise ValueError("Time must be in HH:MM format")
 
     @field_validator("date")
     @classmethod

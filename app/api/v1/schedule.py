@@ -35,6 +35,20 @@ async def update_override(
     return await service.update_override(data, current_user, background_tasks)
 
 
+@router.delete("/override")
+async def delete_override(
+    date: str,
+    time: str,
+    background_tasks: BackgroundTasks,
+    current_user: CurrentUser,
+    service: ScheduleSrv,
+    group_id: int | None = None,
+) -> dict:
+    return await service.delete_override(
+        date, time, current_user, background_tasks, group_id
+    )
+
+
 @router.get("/admin/base", response_model=list[BaseScheduleResponse])
 async def get_base_schedule(
     group_id: int,

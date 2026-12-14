@@ -2,7 +2,7 @@ import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
 import { ApiClient } from '../api/client';
 import { toApiDate } from '../utils/date';
-import type { Lesson, ScheduleResponse } from '../types/schedule';
+import type { Lesson, OverrideUpdateRequest, ScheduleResponse } from '../types/schedule';
 
 export const useScheduleStore = defineStore('schedule', () => {
   const currentDate = ref<Date>(new Date());
@@ -92,15 +92,41 @@ export const useScheduleStore = defineStore('schedule', () => {
     }
   }
 
-  async function updateOverride(time: string, newName?: string | null, newTeacher?: string | null, isCanceled = 0) {
-    await ApiClient.post('/api/override', {
+  async function updateOverride(
+    time: string,
+    newName?: string | null,
+    newTeacher?: string | null,
+    isCanceled = 0,
+    options?: { newClassroom?: string | null; newTime?: string | null }
+  ) {
+    const payload: OverrideUpdateRequest = {
       date: dateKey.value,
       time,
       group_id: selectedGroupId.value,
       new_name: newName,
       new_teacher: newTeacher,
       is_canceled: isCanceled,
+    };
+    if (options && 'newClassroom' in options) {
+      payload.new_classroom = options.newClassroom;
+    }
+    if (options?.newTime && options.newTime !== time) {
+      payload.new_time = options.newTime;
+    }
+    await ApiClient.post('/api/override', payload);
+    invalidateCache(dateKey.value);
+    await loadSchedule(true);
+  }
+
+  async function deleteOverride(time: string) {
+    const params = new URLSearchParams({
+      date: dateKey.value,
+      time,
     });
+    if (selectedGroupId.value) {
+      params.set('group_id', String(selectedGroupId.value));
+    }
+    await ApiClient.delete(`/api/override?${params.toString()}`);
     invalidateCache(dateKey.value);
     await loadSchedule(true);
   }
@@ -118,5 +144,6 @@ export const useScheduleStore = defineStore('schedule', () => {
     loadSchedule,
     refreshSilently,
     updateOverride,
+    deleteOverride,
   };
 });

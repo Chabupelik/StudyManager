@@ -5,6 +5,7 @@ import { useAttendanceStore } from '../stores/attendance';
 import { useAuthStore } from '../stores/auth';
 import { useUiStore } from '../stores/ui';
 import { triggerHaptic } from '../utils/telegram';
+import type { Lesson } from '../types/schedule';
 import DatePill from '../components/schedule/DatePill.vue';
 import LessonCard from '../components/schedule/LessonCard.vue';
 import AddLessonModal from '../components/schedule/AddLessonModal.vue';
@@ -32,8 +33,16 @@ watch(() => authStore.myGroups, (newGroups) => {
   }
 });
 
-function openDetails(lesson: any) {
-  attendanceStore.loadDetails(lesson.time, lesson.name, lesson.teacher, lesson.canceled, lesson.is_homeroom);
+function openDetails(lesson: Lesson) {
+  attendanceStore.loadDetails(
+    lesson.time,
+    lesson.name,
+    lesson.teacher,
+    lesson.canceled,
+    Boolean(lesson.is_homeroom),
+    lesson.classroom || '',
+    Boolean(lesson.is_custom)
+  );
   uiStore.switchTab('details');
 }
 

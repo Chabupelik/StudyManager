@@ -10,7 +10,7 @@ import ReasonModal from '../components/attendance/ReasonModal.vue';
 import Modal from '../components/common/Modal.vue';
 import SkeletonLoader from '../components/common/SkeletonLoader.vue';
 import MarqueeText from '../components/common/MarqueeText.vue';
-import { ChevronLeft, Edit2, Ban, RotateCcw } from 'lucide-vue-next';
+import { ChevronLeft, Edit2, Ban, RotateCcw, Trash2 } from 'lucide-vue-next';
 import type { StudentAttendance } from '../types/attendance';
 
 const attendanceStore = useAttendanceStore();
@@ -19,38 +19,116 @@ const authStore = useAuthStore();
 const uiStore = useUiStore();
 
 const showRenameModal = ref(false);
+const renameTime = ref('');
 const renameName = ref('');
 const renameTeacher = ref('');
+const renameClassroom = ref('');
+const savingEdit = ref(false);
+const showDeleteModal = ref(false);
+const deletingLesson = ref(false);
 
 function openRename() {
+  renameTime.value = attendanceStore.lessonTime;
   renameName.value = attendanceStore.lessonName;
-  renameTeacher.value = attendanceStore.lessonTeacher;
+  renameTeacher.value =
+    attendanceStore.lessonTeacher === 'Не назначен' ? '' : attendanceStore.lessonTeacher;
+  renameClassroom.value = attendanceStore.lessonClassroom;
   showRenameModal.value = true;
 }
 
 async function handleSaveRename() {
-  await scheduleStore.updateOverride(
-    attendanceStore.lessonTime,
-    renameName.value,
-    renameTeacher.value || null,
-    attendanceStore.isCanceled ? 1 : 0
-  );
-  attendanceStore.lessonName = renameName.value;
-  attendanceStore.lessonTeacher = renameTeacher.value;
-  showRenameModal.value = false;
-  uiStore.showToast('Пара изменена', 'success');
+  const trimmedName = renameName.value.trim();
+  const trimmedTeacher = renameTeacher.value.trim();
+  const trimmedClassroom = renameClassroom.value.trim();
+  const newTime = renameTime.value;
+  const oldTime = attendanceStore.lessonTime;
+  if (!newTime || !trimmedName || savingEdit.value) return;
+
+  savingEdit.value = true;
+  try {
+    await scheduleStore.updateOverride(
+      oldTime,
+      trimmedName,
+      trimmedTeacher || null,
+      attendanceStore.isCanceled ? 1 : 0,
+      {
+        newClassroom: trimmedClassroom,
+        newTime: newTime !== oldTime ? newTime : null,
+      }
+    );
+
+    const updatedLesson = scheduleStore.lessons.find((l) => l.time === newTime);
+    if (updatedLesson) {
+      attendanceStore.lessonTime = updatedLesson.time;
+      attendanceStore.lessonName = updatedLesson.name;
+      attendanceStore.lessonTeacher = updatedLesson.teacher;
+      attendanceStore.lessonClassroom = updatedLesson.classroom || '';
+      attendanceStore.isCanceled = updatedLesson.canceled;
+      attendanceStore.isCustom = Boolean(updatedLesson.is_custom);
+      attendanceStore.isHomeroom = Boolean(updatedLesson.is_homeroom);
+    } else {
+      attendanceStore.lessonTime = newTime;
+      attendanceStore.lessonName = trimmedName;
+      attendanceStore.lessonTeacher = trimmedTeacher || 'Не назначен';
+      attendanceStore.lessonClassroom = trimmedClassroom;
+    }
+
+    if (newTime !== oldTime) {
+      await attendanceStore.refreshDetailsSilently();
+    }
+
+    showRenameModal.value = false;
+    uiStore.showToast('Пара изменена', 'success');
+  } catch (e) {
+    uiStore.showToast(
+      e instanceof Error ? e.message : 'Ошибка при сохранении',
+      'error'
+    );
+  } finally {
+    savingEdit.value = false;
+  }
 }
 
 async function toggleCancelLesson() {
   const newCanceled = attendanceStore.isCanceled ? 0 : 1;
-  await scheduleStore.updateOverride(
-    attendanceStore.lessonTime,
-    attendanceStore.lessonName,
-    attendanceStore.lessonTeacher,
-    newCanceled
-  );
-  attendanceStore.isCanceled = Boolean(newCanceled);
-  uiStore.showToast(newCanceled ? 'Пара отменена' : 'Пара восстановлена', 'info');
+  const teacher =
+    attendanceStore.lessonTeacher === 'Не назначен'
+      ? null
+      : attendanceStore.lessonTeacher;
+  try {
+    await scheduleStore.updateOverride(
+      attendanceStore.lessonTime,
+      attendanceStore.lessonName,
+      teacher,
+      newCanceled
+    );
+    attendanceStore.isCanceled = Boolean(newCanceled);
+    uiStore.showToast(newCanceled ? 'Пара отменена' : 'Пара восстановлена', 'info');
+  } catch (e) {
+    uiStore.showToast(
+      e instanceof Error ? e.message : 'Не удалось обновить статус пары',
+      'error'
+    );
+  }
+}
+
+async function handleDeleteLesson() {
+  if (deletingLesson.value) return;
+  deletingLesson.value = true;
+  try {
+    await scheduleStore.deleteOverride(attendanceStore.lessonTime);
+    showDeleteModal.value = false;
+    attendanceStore.lessonTime = '';
+    uiStore.switchTab('schedule');
+    uiStore.showToast('Пара удалена', 'success');
+  } catch (e) {
+    uiStore.showToast(
+      e instanceof Error ? e.message : 'Не удалось удалить пару',
+      'error'
+    );
+  } finally {
+    deletingLesson.value = false;
+  }
 }
 
 function handleStatusToggle(s: StudentAttendance) {
@@ -111,7 +189,8 @@ const studentIndices = computed(() => {
           :pause-ms="1200"
         />
         <div class="text-xs text-app-muted font-semibold w-full mt-0.5 truncate text-center">
-          👨‍🏫 {{ attendanceStore.lessonTeacher || 'Преподаватель не назначен' }}
+          👨‍🏫 {{ attendanceStore.lessonTeacher || 'Преподаватель не назначен'
+          }}<template v-if="attendanceStore.lessonClassroom"> · Каб. {{ attendanceStore.lessonClassroom }}</template>
         </div>
       </div>
 
@@ -131,6 +210,17 @@ const studentIndices = computed(() => {
           <span>Изменить пару</span>
         </button>
         <button
+          v-if="attendanceStore.isCustom"
+          type="button"
+          class="flex-1 py-2.5 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 active:scale-95 transition-all shadow-sm bg-rose-50 text-rose-700 dark:bg-rose-950 dark:text-rose-300 border border-rose-200 dark:border-rose-800"
+          @click="showDeleteModal = true"
+        >
+          <Trash2 class="w-3.5 h-3.5" />
+          <span>Удалить пару</span>
+        </button>
+        <button
+          v-else
+          type="button"
           class="flex-1 py-2.5 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 active:scale-95 transition-all shadow-sm"
           :class="
             attendanceStore.isCanceled
@@ -189,37 +279,109 @@ const studentIndices = computed(() => {
 
     <!-- Edit/Rename Lesson Modal -->
     <Modal :show="showRenameModal" title="Редактировать пару" @close="showRenameModal = false">
-      <div class="space-y-3">
+      <form class="space-y-3" @submit.prevent="handleSaveRename">
         <div>
-          <label class="text-xs text-app-muted font-bold mb-1 block">Название предмета</label>
+          <label for="edit-lesson-time" class="text-xs text-app-muted font-bold mb-1 block">
+            Время начала <span aria-hidden="true">*</span>
+          </label>
           <input
-            v-model="renameName"
-            type="text"
+            id="edit-lesson-time"
+            v-model="renameTime"
+            name="time"
+            type="time"
+            required
+            enterkeyhint="next"
             class="modal-input w-full p-3 rounded-xl border border-app-border text-sm focus:ring-2 focus:ring-app-accent outline-none"
           />
         </div>
 
         <div>
-          <label class="text-xs text-app-muted font-bold mb-1 block">Преподаватель</label>
+          <label for="edit-lesson-name" class="text-xs text-app-muted font-bold mb-1 block">
+            Название предмета <span aria-hidden="true">*</span>
+          </label>
           <input
-            v-model="renameTeacher"
+            id="edit-lesson-name"
+            v-model="renameName"
+            name="name"
             type="text"
+            required
+            maxlength="255"
+            enterkeyhint="next"
+            class="modal-input w-full p-3 rounded-xl border border-app-border text-sm focus:ring-2 focus:ring-app-accent outline-none"
+          />
+        </div>
+
+        <div>
+          <label for="edit-lesson-teacher" class="text-xs text-app-muted font-bold mb-1 block">
+            Преподаватель
+          </label>
+          <input
+            id="edit-lesson-teacher"
+            v-model="renameTeacher"
+            name="teacher"
+            type="text"
+            maxlength="255"
+            enterkeyhint="next"
+            class="modal-input w-full p-3 rounded-xl border border-app-border text-sm focus:ring-2 focus:ring-app-accent outline-none"
+          />
+        </div>
+
+        <div>
+          <label for="edit-lesson-classroom" class="text-xs text-app-muted font-bold mb-1 block">
+            Кабинет
+          </label>
+          <input
+            id="edit-lesson-classroom"
+            v-model="renameClassroom"
+            name="classroom"
+            type="text"
+            maxlength="50"
+            enterkeyhint="done"
+            placeholder="Например, 305"
             class="modal-input w-full p-3 rounded-xl border border-app-border text-sm focus:ring-2 focus:ring-app-accent outline-none"
           />
         </div>
 
         <div class="flex gap-2 pt-2">
           <button
+            type="button"
             class="flex-1 py-3 rounded-xl bg-app-card-subtle border border-app-border text-app-text font-bold active:scale-95 transition-all"
             @click="showRenameModal = false"
           >
             Отмена
           </button>
           <button
-            class="flex-1 py-3 rounded-xl bg-app-accent text-white font-bold shadow-md active:scale-95 transition-all shadow-glow-blue"
-            @click="handleSaveRename"
+            type="submit"
+            class="flex-1 py-3 rounded-xl bg-app-accent text-white font-bold shadow-md active:scale-95 transition-all shadow-glow-blue disabled:opacity-50"
+            :disabled="!renameTime || !renameName.trim() || savingEdit"
           >
-            Сохранить
+            {{ savingEdit ? 'Сохранение...' : 'Сохранить' }}
+          </button>
+        </div>
+      </form>
+    </Modal>
+
+    <!-- Delete Custom Lesson Confirm Modal -->
+    <Modal :show="showDeleteModal" title="Удалить пару?" @close="showDeleteModal = false">
+      <div class="space-y-4">
+        <p class="text-xs text-app-muted leading-relaxed">
+          Вручную добавленная пара и все отметки посещаемости на неё за выбранный день будут удалены.
+        </p>
+        <div class="flex gap-2">
+          <button
+            type="button"
+            class="flex-1 py-2.5 rounded-xl bg-app-card-subtle border border-app-border text-app-text text-xs font-bold active:scale-95 transition-all"
+            @click="showDeleteModal = false"
+          >
+            Отмена
+          </button>
+          <button
+            type="button"
+            class="flex-1 py-2.5 rounded-xl bg-red-500 text-white text-xs font-bold hover:bg-red-600 active:scale-95 transition-all disabled:opacity-50"
+            :disabled="deletingLesson"
+            @click="handleDeleteLesson"
+          >
+            {{ deletingLesson ? 'Удаление...' : 'Удалить' }}
           </button>
         </div>
       </div>

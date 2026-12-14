@@ -22,8 +22,10 @@ export const useAttendanceStore = defineStore('attendance', () => {
   const lessonTime = ref('');
   const lessonName = ref('');
   const lessonTeacher = ref('');
+  const lessonClassroom = ref('');
   const isCanceled = ref(false);
   const isHomeroom = ref(false);
+  const isCustom = ref(false);
 
   // Modal state
   const pendingStudent = ref<StudentAttendance | null>(null);
@@ -48,12 +50,22 @@ export const useAttendanceStore = defineStore('attendance', () => {
   const countNb = computed(() => activeStudents.value.filter((s) => s.status === 1).length);
   const countUv = computed(() => activeStudents.value.filter((s) => s.status === 2).length);
 
-  async function loadDetails(time: string, name: string, teacher: string, canceled: boolean, homeroom = false) {
+  async function loadDetails(
+    time: string,
+    name: string,
+    teacher: string,
+    canceled: boolean,
+    homeroom = false,
+    classroom = '',
+    custom = false
+  ) {
     lessonTime.value = time;
     lessonName.value = name;
     lessonTeacher.value = teacher;
+    lessonClassroom.value = classroom || '';
     isCanceled.value = canceled;
     isHomeroom.value = homeroom;
+    isCustom.value = custom;
     filter.value = 'all';
 
     loading.value = true;
@@ -111,7 +123,15 @@ export const useAttendanceStore = defineStore('attendance', () => {
     } catch (e) {
       console.error('Failed to update attendance', e);
       // Reload on error
-      loadDetails(lessonTime.value, lessonName.value, lessonTeacher.value, isCanceled.value, isHomeroom.value);
+      loadDetails(
+        lessonTime.value,
+        lessonName.value,
+        lessonTeacher.value,
+        isCanceled.value,
+        isHomeroom.value,
+        lessonClassroom.value,
+        isCustom.value
+      );
     }
   }
 
@@ -143,8 +163,10 @@ export const useAttendanceStore = defineStore('attendance', () => {
     lessonTime,
     lessonName,
     lessonTeacher,
+    lessonClassroom,
     isCanceled,
     isHomeroom,
+    isCustom,
     pendingStudent,
     showReasonModal,
     filteredStudents,
