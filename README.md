@@ -1,14 +1,16 @@
 # StudyManager
 
-Платформа для учёта расписания, посещаемости и дежурств учебных групп через Telegram Mini App и VK Mini App с синхронизацией по WebSocket и ботом-мостом между чатами Telegram и ВКонтакте.
+**English** | [Русский](README.ru.md)
 
-Вход в приложение работает по криптографической проверке данных платформы (`Telegram initData` или параметры запуска `VK Mini Apps`) без пользовательских паролей и отдельной формы логина.
+A platform for managing academic group schedules, attendance, and duty rosters via Telegram Mini App and VK Mini App, with real-time WebSocket synchronization and a bidirectional chat bridge bot between Telegram and VKontakte.
+
+Authentication relies on cryptographic platform verification (`Telegram initData` or `VK Mini Apps` launch parameters) with no user passwords or separate login form.
 
 ---
 
-## Архитектура
+## Architecture
 
-Проект состоит из трёх частей: **Backend** (Python / FastAPI + PostgreSQL + Redis), **Mini App Frontend** (Vue 3 + TypeScript) и **Bot Worker** (`tgbot/` на Aiogram 3 + VK LongPoll).
+The project consists of three services: **Backend** (Python / FastAPI + PostgreSQL + Redis), **Mini App Frontend** (Vue 3 + TypeScript), and **Bot Worker** (`tgbot/` built on Aiogram 3 + VK LongPoll).
 
 ```text
 ┌────────────────────────────────────────────────────────────────────────┐
@@ -19,199 +21,214 @@
 ┌───────────────────────────────────▼────────────────────────────────────┐
 │                       Backend (FastAPI, VPS)                           │
 │  ┌──────────────────────────────────────────────────────────────────┐  │
-│  │ REST API (/api/*) и WebSocket (/ws) — Pydantic v2, RBAC по группе│  │
+│  │ REST API (/api/*) & WebSocket (/ws) — Pydantic v2, group RBAC    │  │
 │  ├──────────────────────────────────────────────────────────────────┤  │
-│  │ Services & Repositories — бизнес-логика, аудит, SQLAlchemy Async │  │
+│  │ Services & Repositories — business logic, audit, SQLAlchemy Async│  │
 │  └────────────────┬─────────────────────────────────┬───────────────┘  │
 └───────────────────┼─────────────────────────────────┼──────────────────┘
                     │                                 │
 ┌───────────────────▼─────────────┐   ┌───────────────▼──────────────────┐
 │          PostgreSQL 16          │   │             Redis 7              │
-│ Группы, пары, посещаемость,     │   │ Кэш прав, расписания и стат.,    │
-│ дежурства, журнал, мост чатов   │   │ распределённые блокировки        │
+│ Groups, lessons, attendance,    │   │ Permissions, schedule & stats    │
+│ duties, audit log, chat bridge  │   │ cache, distributed locks         │
 └─────────────────────────────────┘   └──────────────────────────────────┘
                     ▲
                     │ HTTP /internal/* (X-Internal-Secret)
 ┌───────────────────┴────────────────────────────────────────────────────┐
-│                       Bot Worker (tgbot/main.py)                       │
-│    Aiogram 3 + VK LongPoll  │  Excel-ведомости  │  Мост TG <-> VK      │
+│                       Bot Worker (tgbot/bot.py)                        │
+│    Aiogram 3 + VK LongPoll  │  Excel reports   │  TG <-> VK Bridge     │
 │    Routers -> Services -> BackendApiRepository / VkApiRepository       │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
-### Слои бэкенда и синхронизация
-* **Структура `app/`:** роутеры и зависимости (`app/api/v1/`, `app/api/dependencies.py`), сервисы с проверкой доступа и транзакциями (`app/services/`), асинхронные репозитории (`app/repositories/`), модели SQLAlchemy 2.0 (`app/models/`), схемы Pydantic v2 (`app/schemas/`), интеграции (`app/integrations/`) и менеджер WebSocket (`app/websocket/`).
-* **Real-time обновления (`/ws`):** после подключения клиент передаёт строку авторизации (`initData` или query-строку VK) и получает события обновления посещаемости (`update_attendance`, `update_day`), замен (`override`), дежурств (`update_duties`), новых записей журнала (`new_log`) и статуса администраторов (`admin_status`).
-* **Кэширование в Redis:** права и роли пользователя кэшируются на ~30 минут с распределённой блокировкой (`redis.lock`) и сбрасываются при изменении состава или удалении группы; базовое расписание кэшируется на 1 час, статистика — на 2–3 минуты с инвалидацией при изменениях.
+### Key Architectural Details
+* **Backend Layers (`app/`):** Thin FastAPI routers and dependencies (`app/api/v1/`, `app/api/dependencies.py`), services handling authorization and transactions (`app/services/`), async repositories (`app/repositories/`), SQLAlchemy 2.0 models (`app/models/`), Pydantic v2 schemas (`app/schemas/`), external integrations (`app/integrations/`), and a WebSocket connection manager (`app/websocket/`).
+* **Real-Time Updates (`/ws`):** After connecting, clients send their auth payload (`initData` or VK launch query string) as the first WebSocket message and receive live events for attendance (`update_attendance`, `update_day`), daily overrides (`override`), duty rosters (`update_duties`), audit log entries (`new_log`), and online admin status (`admin_status`).
+* **Redis Caching:** User permissions and group roles are cached for ~30 minutes under a distributed lock (`redis.lock`) and invalidated on membership or group updates; base schedules are cached for 1 hour, and attendance statistics for 2–3 minutes with invalidation on changes.
 
 ---
 
-## Основной функционал
+## Core Features
 
-### Группы, роли и участники
-* **Мультигрупповой доступ:** пользователь может состоять в нескольких группах с независимыми ролями (`curator`, `headman`, `deputy`, `student`), которые хранятся в `group_members`. Права суперадмина задаются флагом `users.is_superadmin` и переменной `DEVELOPER_ID`.
-* **Управление составом:** группы создаются и редактируются суперадмином; участников добавляют и редактируют вручную `curator`, `headman` или суперадмин по `tg_user_id` и/или `vk_user_id` (без инвайт-кодов). Для участника можно выставить освобождение от дежурств (`is_duty_exempt`) и от учёта посещаемости (`is_attendance_exempt`).
+### Groups, Roles, and Members
+* **Multi-Group Access:** A user can belong to multiple groups with independent roles (`curator`, `headman`, `deputy`, `student`) stored in `group_members`. Superadmin privileges are granted via `users.is_superadmin` and the `DEVELOPER_ID` setting.
+* **Roster Management:** Superadmins create and edit groups; `curator`, `headman`, or superadmins add and edit members manually by `tg_user_id` and/or `vk_user_id` (no invite codes). Each member can be marked exempt from duties (`is_duty_exempt`) or attendance tracking (`is_attendance_exempt`).
 
-### Расписание и замены
-* **Базовое расписание:** задаётся по дням недели (`0` — Пн … `6` — Вс) через конструктор расписания или API. У каждой пары есть номер, время начала/окончания, преподаватель, аудитория, необязательный период действия (`valid_from`, `valid_until`) и флаги `is_homeroom` (классный час длительностью 60 минут вместо 90, отметки посещаемости запрещены) и `is_hidden` (скрытые пары, учитываемые при пересчёте нумерации остальных пар).
-* **Оперативные изменения (`overrides`):** для конкретной даты и времени можно переименовать пару, заменить преподавателя, добавить дополнительную пару или отменить занятие (при отмене отметки посещаемости за этот слот удаляются).
+### Schedule and Daily Overrides
+* **Base Schedule:** Configured per day of the week (`0` — Mon … `6` — Sun) via the schedule builder or API. Each lesson defines a number, start/end times, teacher, classroom, optional validity dates (`valid_from`, `valid_until`), and `is_homeroom` (60-minute homeroom class instead of 90 minutes, attendance marking disabled) / `is_hidden` (hidden lessons included when computing pair numbers) flags.
+* **Daily Overrides (`overrides`):** For a specific date and slot, admins can rename a lesson, change its teacher, set or override its classroom (`new_classroom`), change its start time (`new_time`, automatically migrating existing attendance records and rejecting slot conflicts with HTTP `409`), add a custom one-off lesson, cancel/restore a base lesson (deleting its attendance marks on cancel), or completely delete a manually added lesson (`DELETE /api/override`).
 
-### Посещаемость и статистика
-* **Отметка посещаемости:** поддерживаются три статуса — `0` (присутствует), `1` (неуважительный пропуск `Н`) и `2` (уважительный пропуск `У`), а также текстовая причина (в UI есть быстрые шаблоны: «Больничный», «Заявление», «Объяснительная», «Врач», «Военкомат», «Автошкола»). Можно отметить студента как на одну пару, так и на весь учебный день сразу (`/api/attendance/day`).
-* **Аналитика:** подсчёт пропущенных и общих академических часов (1 пара = 2 часа) за месяц, семестр (сентябрь–декабрь и январь–август) и за весь период с даты `valid_from`. В карточке студента доступны история пропусков и разбивка по предметам.
-* **Экспорт в Excel:** из вкладки статистики администраторы могут перейти по deep-link в Telegram-бота для формирования месячной ведомости (`.xlsx`) через `openpyxl`.
+### Attendance and Analytics
+* **Attendance Marking:** Supports three statuses — `0` (present), `1` (unexcused absence `Н`), and `2` (excused absence `У`) — plus a free-text reason with quick UI presets («Больничный», «Заявление», «Объяснительная», «Врач», «Военкомат», «Автошкола»). Admins can mark a single lesson or the entire active day at once (`/api/attendance/day`).
+* **Statistics:** Computes missed and total academic hours (`1` lesson = `2` hours) per month, semester (Sep–Dec and Jan–Aug), and lifetime starting from `valid_from`. Student cards display full absence history and per-subject breakdowns.
+* **Excel Export:** From the stats tab, admins can open a Telegram bot deep link to generate a monthly attendance report (`.xlsx`) via `openpyxl`.
 
-### Дежурства
-* **Очередь и отметки:** список студентов группы формируется без освобождённых (`is_duty_exempt`, `is_attendance_exempt`), сортируется так, чтобы в начале были те, кто ещё не дежурил или дежурил раньше остальных, и показывает флаг `is_absent_now` (отсутствие на текущей или последней прошедшей паре).
-* **Назначение и отмена:** администратор вручную выбирает дежурных на дату; бэкенд сохраняет назначение, отправляет уведомление в чат группы (Telegram и VK) и прикрепляет в Telegram inline-кнопку отмены (`web_undo`, таблица `web_undos`), которая откатывает даты и обновляет веб-клиенты по WebSocket.
+### Duties
+* **Fair Queue & Status:** Lists eligible group students (excluding `is_duty_exempt` and `is_attendance_exempt`), sorted so students who have never been on duty or served earliest appear first, with an `is_absent_now` indicator based on the current or most recently completed lesson.
+* **Assignment & Undo:** Admins pick duty students for a date; the backend saves the assignment, posts notifications to the group chats (Telegram and VK), and attaches an inline undo button in Telegram (`web_undo`, `web_undos` table) that reverts the dates and pushes a WebSocket update.
 
----
+### Telegram & VK Bot (`tgbot/`)
+The bot is structured into clean layers (`routers` with one-line handlers and `ResponseMiddleware` over `BotReply`, `services`, `repositories`, `filters`, `middlewares`, `schemas`, `utils`) and communicates exclusively with the backend's internal HTTP API (`/internal/*` with `X-Internal-Secret`) without direct SQL queries. When `VK_TOKEN` is set, `VK LongPoll` runs alongside Aiogram for groups with both `tg_chat_id` and `vk_peer_id` configured (group context and name maps sync with the backend every 15 seconds).
 
-## Telegram и VK-бот (`tgbot/`)
+* **TG ↔ VK Bridge:** Forwards messages in both directions (text, replies, forwards, photos and media groups, documents, voice messages, videos, stickers), persists ID mappings in `message_bridge`, and syncs edited message text.
+* **Bot Commands (for `headman`, `deputy`, `curator`, and `is_superadmin`):**
+  * `/start report_<year>_<month>_<group_id>` — generate and send a monthly `.xlsx` attendance report;
+  * `/vk_names` — inspect `vk_user_id` bindings across group members via VK API;
+  * `/clear_media` — strip media attachments from forwarded VK messages in Telegram starting from the replied-to message;
+  * `/help` — quick reference for admin commands.
 
-Бот организован по слоям (`routers` с однострочными хендлерами и `ResponseMiddleware` поверх `BotReply`, `services`, `repositories`, `filters`, `middlewares`, `schemas`, `utils`) и работает исключительно через внутренний HTTP API бэкенда (`/internal/*` с заголовком `X-Internal-Secret`) без прямых SQL-запросов. При заданном `VK_TOKEN` параллельно запускается `VK LongPoll` для групп с заполненными `tg_chat_id` и `vk_peer_id` (контекст групп и имён синхронизируется с бэкендом каждые 15 секунд).
-
-* **Мост TG ↔ VK:** пересылает сообщения в обе стороны (текст, ответы, пересланные сообщения, фото и альбомы, документы, голосовые сообщения, видео, стикеры), сохраняет связку ID в таблице `message_bridge` и переносит редактирование текста.
-* **Команды (доступны `headman`, `deputy`, `curator` и `is_superadmin`):**
-  * `/start report_<year>_<month>_<group_id>` — генерация и отправка `.xlsx`-ведомости посещаемости за месяц;
-  * `/vk_names` — проверка привязки `vk_user_id` пользователей через VK API;
-  * `/clear_media` — замена пересланных из ВК медиасообщений в Telegram (начиная с указанного в reply) на текст без вложений;
-  * `/help` — справка по командам администратора.
-
----
-
-## Безопасность и авторизация
-
-* **Криптографическая проверка подписи:**
-  * **Telegram Mini App:** заголовок `X-Telegram-Init-Data` проверяется через `HMAC-SHA256` с ключом `WebAppData` + `BOT_TOKEN`, также проверяется возраст `auth_date` (до 7 дней).
-  * **VK Mini App:** заголовок `X-VK-Sign` проверяется через `HMAC-SHA256` по отсортированным параметрам `vk_*` с ключом `VK_PROTECTED_KEY`.
-  * **WebSocket:** при подключении к `/ws` клиент передаёт те же данные авторизации первым сообщением. При открытии фронтенда в обычном браузере без контекста Telegram/VK показывается экран закрытого доступа.
-* **Роли и аудит:** значимые операции (изменение отметок, замен, дежурств, подключения к WS) пишутся в `action_logs` (хранятся 7 дней) и транслируются в админ-панель. Действия `DEVELOPER_ID` не логируются и скрыты в списке онлайна (`admins_online`); только разработчик может удалять записи журнала и пользоваться встроенным меню переключения ролей / консолью логов в UI.
-* **Внутренние эндпоинты (`/internal/*`):** защищены заголовком `X-Internal-Secret`, если переменная `INTERNAL_SECRET` задана (`BackendApiRepository` бота передаёт его автоматически).
+### Security and Access Control
+* **Cryptographic Auth:**
+  * **Telegram Mini App:** `X-Telegram-Init-Data` is verified with `HMAC-SHA256` using the `WebAppData` + `BOT_TOKEN` key and an `auth_date` age limit (up to 7 days).
+  * **VK Mini App:** `X-VK-Sign` is verified with `HMAC-SHA256` over sorted `vk_*` parameters using `VK_PROTECTED_KEY`.
+  * **WebSocket & Browser Guard:** WebSocket connections authenticate using the same payload; opening the frontend in a regular browser outside Telegram/VK shows an access-restricted screen.
+* **Roles & Audit Log:** Significant mutations (attendance updates, schedule overrides, duty assignments, WebSocket connections) are written to `action_logs` (7-day retention) and broadcast to the admin panel. Actions by `DEVELOPER_ID` are excluded from logs and online presence (`admins_online`); only the developer can purge audit entries or use the in-app role switcher and debug console.
+* **Internal & Probe Endpoints:** `/internal/*` endpoints require `X-Internal-Secret` (when `INTERNAL_SECRET` is configured) and internal-network origin checks (`require_internal_network`); `/health` and `/ready` are also restricted to internal/loopback networks and keep successful `200` responses out of standard access logs.
 
 ---
 
-## Стек технологий
+## Technology Stack
 
-| Компонент | Технологии |
+| Component | Technologies |
 |---|---|
 | **Backend** | Python 3.12, FastAPI, Uvicorn, Pydantic v2, `pydantic-settings`, SQLAlchemy 2.0 (Async), `asyncpg`, `httpx`, `zoneinfo` (`Europe/Moscow`) |
-| **БД и кэш** | PostgreSQL 16, Redis 7, Alembic |
-| **Mini App Frontend** | Vue 3, TypeScript (`vue-tsc`), Vite, Pinia, Tailwind CSS, `lucide-vue-next`, `@vkontakte/vk-bridge` (навигация через Pinia store и `<KeepAlive>`, без Vue Router) |
+| **Database & Cache** | PostgreSQL 16, Redis 7, Alembic |
+| **Mini App Frontend** | Vue 3, TypeScript (`vue-tsc`), Vite, Pinia, Tailwind CSS, `lucide-vue-next`, `@vkontakte/vk-bridge` (Pinia + `<KeepAlive>` navigation, no Vue Router) |
 | **Bot Worker** | Python 3.12, Aiogram 3, `aiohttp`, `openpyxl`, `python-dotenv`, VK API (LongPoll) |
-| **Инфраструктура и проверки** | Docker, Docker Compose, GitHub Actions, Nginx, Ruff, Mypy |
+| **Infrastructure & QA** | Docker, Docker Compose, GitHub Actions, Nginx, `ruff`, `mypy`, `pytest` |
 
 ---
 
-## Структура репозитория
+## Repository Structure
 
 ```text
 .
-├── app/                      # FastAPI бэкенд: api/v1, services, repositories, models, schemas, websocket
-├── frontend/                 # Vue 3 + TypeScript клиент для Telegram и VK Mini Apps
-├── migrations/               # Миграции Alembic
-├── tgbot/                    # Telegram/VK бот-воркер, Dockerfile и зависимости бота
-├── .github/workflows/        # CI/CD: ruff + mypy, сборка frontend и деплой по SSH
-├── docker-compose.yml        # db (PostgreSQL 16), redis (Redis 7), backend (127.0.0.1:51234 -> 8000), bot
-├── Dockerfile                # Сборка backend-образа на python:3.12-slim
-├── requirements.txt          # Зависимости backend
-├── pyproject.toml            # Конфигурация ruff и mypy
-├── alembic.ini               # Настройки Alembic
-└── .env.example              # Шаблон переменных окружения
+├── app/                      # FastAPI backend: api/v1, core, db, integrations, models, repositories, schemas, services, websocket
+├── frontend/                 # Vue 3 + TypeScript client for Telegram and VK Mini Apps
+├── migrations/               # Alembic migrations (0001_initial_tables .. 0008_add_new_classroom_to_overrides)
+├── tests/                    # Backend unit and API tests
+├── tgbot/                    # Telegram/VK bot worker (core, filters, middlewares, repositories, routers, schemas, services, tests, utils)
+├── .github/workflows/        # CI/CD: bot & backend QA, frontend Vite build, SSH deploy, Telegram notification
+├── docker-compose.yml        # Services: db (Postgres 16), redis (Redis 7), backend (127.0.0.1:51234 -> 8000), bot
+├── Dockerfile                # Backend container image based on python:3.12-slim
+├── requirements.txt          # Backend runtime dependencies
+├── requirements-dev.txt      # QA/dev dependencies (pytest, ruff, mypy, pre-commit, etc.)
+├── pyproject.toml            # Ruff and Pytest configuration
+├── mypy.ini                  # Mypy configuration
+├── alembic.ini               # Alembic configuration
+├── README.md                 # English documentation (primary)
+├── README.ru.md              # Russian documentation
+└── .env.example              # Environment variables template
 ```
 
 ---
 
-## Сборка и запуск
+## Build & Run
 
-### 1. Переменные окружения
+### 1. Environment Variables
 
-1. Клонируйте репозиторий и создайте `.env`:
-   ```bash
-   git clone https://github.com/Chabupelik/StudyManager.git
-   cd StudyManager
-   cp .env.example .env
-   ```
+Clone the repository and create `.env`:
 
-2. Заполните основные переменные в `.env`:
-   ```env
-   POSTGRES_USER=studymanager
-   POSTGRES_PASSWORD=strong_password_here
-   POSTGRES_DB=studymanager_db
-   POSTGRES_HOST=db
-   POSTGRES_PORT=5432
+```bash
+git clone https://github.com/Chabupelik/StudyManager.git
+cd StudyManager
+cp .env.example .env
+```
 
-   REDIS_HOST=redis
-   REDIS_PORT=6379
-   REDIS_DB=0
+Main `.env` variables:
 
-   BOT_TOKEN=1234567890:ABCDEF...
-   GROUP_ID=-1001234567890
-   DEVELOPER_ID=123456789
+```env
+POSTGRES_USER=studymanager
+POSTGRES_PASSWORD=strong_password_here
+POSTGRES_DB=studymanager_db
+POSTGRES_HOST=db
+POSTGRES_PORT=5432
 
-   # Опционально (для VK Mini App и моста TG <-> VK)
-   VK_GROUP_ID=123456789
-   VK_CHAT_PEER_ID=2000000001
-   VK_TOKEN=vk1.a.your_vk_token
-   VK_PROTECTED_KEY=your_vk_protected_key
+REDIS_HOST=redis
+REDIS_PORT=6379
+REDIS_DB=0
 
-   INTERNAL_SECRET=
-   SHOW_DOCS=false
-   ```
-   Поля `ADMIN_IDS`, `CURATOR_ID`, `API_KEYS`, `AI_LOGS_PASSWORD_HASH` и `LOGS_SECRET_KEY` в `.env.example` остались от прежних версий и текущей логикой не используются.
+BOT_TOKEN=1234567890:AAGrAa4b2f2OiT-example
+GROUP_ID=-1001234567890
+DEVELOPER_ID=123456789
 
-### 2. Серверная часть (Docker Compose)
+# Optional (for VK Mini App and TG <-> VK chat bridge)
+VK_GROUP_ID=123456789
+VK_CHAT_PEER_ID=2000000001
+VK_TOKEN=vk1.a.your_vk_token
+VK_PROTECTED_KEY=your_vk_protected_key
 
-1. Запустите сервисы и примените миграции:
-   ```bash
-   docker compose up -d --build
-   docker compose exec backend alembic upgrade head
-   ```
+INTERNAL_SECRET=
+SHOW_DOCS=False
+```
 
-2. Соберите фронтенд:
-   ```bash
-   cd frontend
-   npm ci
-   npm run build
-   ```
-   Контейнер `backend` слушает `127.0.0.1:51234` (проверка доступности: `/health` и `/ready`). В продакшене перед ним рекомендуется поставить Nginx с TLS, раздающий статику из `frontend/dist` и проксирующий `/api` и `/ws` на `127.0.0.1:51234`.
+Note: legacy keys in [`.env.example`](.env.example) such as `ADMIN_IDS`, `CURATOR_ID`, `API_KEYS`, `AI_LOGS_PASSWORD_HASH`, and `LOGS_SECRET_KEY` are kept from older versions and are unused by the current application logic.
 
-### 3. Локальная разработка
+### 2. Running with Docker Compose (VPS)
 
-В `docker-compose.yml` порты `db` и `redis` на хост не проброшены, поэтому для локального запуска вне Docker используйте локально запущенные PostgreSQL 16 и Redis 7 (либо пробросьте порты `5432` и `6379` через `docker-compose.override.yml`), указав в `.env` `POSTGRES_HOST=localhost` и `REDIS_HOST=localhost`.
+```bash
+docker compose up -d --build
+docker compose exec -T backend alembic upgrade head
+```
 
-* **Backend (порт `51234` совпадает с прокси в `frontend/vite.config.ts`):**
-  ```bash
-  python -m venv venv
-  # Windows: venv\Scripts\activate
-  # Linux/macOS: source venv/bin/activate
-  pip install -r requirements.txt
-  alembic upgrade head
-  uvicorn app.main:app --reload --port 51234
-  ```
-* **Bot Worker (опционально):**
-  ```bash
-  pip install -r tgbot/requirements.txt
-  # При запуске на хосте задайте BACKEND_URL=http://127.0.0.1:51234
-  python tgbot/bot.py
-  ```
-* **Frontend (dev-сервер на `:3000` с прокси `/api` и `/ws` на `:51234`):**
-  ```bash
-  cd frontend
-  npm install
-  npm run dev
-  ```
-* **Проверки кода (как в CI `.github/workflows/deploy.yml`):**
-  ```bash
-  ruff check .
-  ruff format --check .
-  mypy app tgbot --ignore-missing-imports
-  python -m pytest -v tests tgbot/tests
-  cd frontend && npx vue-tsc --noEmit && npm run build
-  ```
+Build the frontend bundle:
+
+```bash
+cd frontend
+npm ci
+npm run build
+```
+
+The `backend` container binds to `127.0.0.1:51234` (internal probes at `/health` and `/ready`), while `db` and `redis` ports are not exposed publicly. In production, place Nginx with TLS in front of it to serve `frontend/dist` and proxy `/api` and `/ws` to `127.0.0.1:51234`.
+
+### 3. Local Development & Checks
+
+Because `docker-compose.yml` does not publish `db` or `redis` ports to the host, run local PostgreSQL 16 and Redis 7 (or expose `5432` and `6379` via `docker-compose.override.yml`) and set `POSTGRES_HOST=localhost` and `REDIS_HOST=localhost` in `.env`.
+
+```bash
+python -m venv venv
+# Windows: venv\Scripts\activate
+# Linux/macOS: source venv/bin/activate
+pip install -r requirements.txt -r requirements-dev.txt
+pre-commit install --hook-type pre-commit --hook-type commit-msg
+```
+
+Running services locally:
+
+```bash
+# Backend (port 51234 matches frontend/vite.config.ts proxy)
+alembic upgrade head
+uvicorn app.main:app --reload --port 51234
+
+# Bot Worker (optional; set BACKEND_URL=http://127.0.0.1:51234)
+pip install -r tgbot/requirements.txt
+python -m tgbot.bot
+
+# Frontend dev server (:3000 with /api and /ws proxied to :51234)
+cd frontend && npm ci && npm run dev
+```
+
+Code quality checks (matching CI in `.github/workflows/deploy.yml`):
+
+```bash
+ruff check .
+ruff format --check .
+mypy app tgbot --ignore-missing-imports
+python -m pytest -v tests tgbot/tests
+cd frontend && npx vue-tsc --noEmit && npm run build
+```
+
+### 4. CI/CD (`.github/workflows/deploy.yml`)
+
+Triggered on push to `main` or manually (`workflow_dispatch`):
+1. **`test-bot`** — runs `ruff check tgbot`, `ruff format --check tgbot`, `mypy tgbot --ignore-missing-imports`, and `pytest -v tgbot/tests`.
+2. **`test-backend`** — runs `ruff check app tests migrations`, `ruff format --check app tests migrations`, `mypy app --ignore-missing-imports`, and `pytest -v tests`.
+3. **`build-frontend`** — runs `npm ci`, `npx vue-tsc --noEmit`, and `npm run build` in `frontend/`, uploading `frontend/dist` as an artifact.
+4. **`deploy`** — connects over SSH (`SERVER_IP`, `SERVER_USER`, `SSH_PRIVATE_KEY`, `SERVER_PORT` variable defaulting to `22`), resets `~/StudyManager` to `origin/main`, runs `docker compose up -d --build`, `alembic upgrade head`, `docker image prune -f`, and uploads the built `frontend/dist` via SCP.
+5. **`notify`** — sends a pipeline status summary and execution duration to Telegram (`BOT_TOKEN`, `TG_NOTIFY_CHAT_ID`).
 
 ---
 
-## Лицензия
+## License
 
-Проект распространяется под лицензией **[MIT](LICENSE)**.
+This project is licensed under the **[MIT](LICENSE)** License.
