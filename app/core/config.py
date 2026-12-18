@@ -43,6 +43,7 @@ class Settings(BaseSettings):
     redis_db: int = 0
 
     show_docs: bool = False
+    cors_origins: list[str] = []
 
     @property
     def database_url(self) -> str:
