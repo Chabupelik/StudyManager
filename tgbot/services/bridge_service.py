@@ -229,9 +229,8 @@ class BridgeService:
                         elif att == "VK_REJECTED":
                             handle_upload_result(att, fname, "✨")
 
-                elif msg.video_note:
-                    if not text_content:
-                        text_content = "[Видеосообщение ⭕️]"
+                elif msg.video_note and not text_content:
+                    text_content = "[Видеосообщение ⭕️]"
 
             except Exception as exc:
                 logger.error("Failed to process TG media for VK: %s", exc)

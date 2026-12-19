@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import time
 
-from sqlalchemy import delete, select
+from sqlalchemy import CursorResult, delete, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.models.duty import Duty, WebUndo
@@ -59,7 +59,7 @@ class DutyRepository(BaseRepository[Duty]):
 
     async def delete_undo(self, undo_id: str) -> bool:
         result = await self.session.execute(delete(WebUndo).where(WebUndo.undo_id == undo_id))
-        return bool(result.rowcount)
+        return isinstance(result, CursorResult) and bool(result.rowcount)
 
     async def pop_undo(self, undo_id: str) -> list | None:
         data = await self.get_undo_data(undo_id)
