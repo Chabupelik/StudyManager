@@ -17,16 +17,12 @@ class GroupMemberRepository(BaseRepository[GroupMember]):
             select(GroupMember.group_id, User.tg_user_id)
             .join(User, GroupMember.user_id == User.id)
             .where(
-                GroupMember.role.in_(
-                    [MemberRole.headman, MemberRole.deputy, MemberRole.curator]
-                ),
+                GroupMember.role.in_([MemberRole.headman, MemberRole.deputy, MemberRole.curator]),
                 User.tg_user_id.is_not(None),
             )
         )
         result = await self.session.execute(stmt)
-        return [
-            (int(gid), int(tg_id)) for gid, tg_id in result.all() if tg_id is not None
-        ]
+        return [(int(gid), int(tg_id)) for gid, tg_id in result.all() if tg_id is not None]
 
     async def get_users_for_groups(self, group_ids: Sequence[int]) -> list[User]:
         if not group_ids:
@@ -41,9 +37,7 @@ class GroupMemberRepository(BaseRepository[GroupMember]):
         result = await self.session.execute(stmt)
         return list(result.scalars().all())
 
-    async def get_members_with_users(
-        self, group_id: int
-    ) -> Sequence[tuple[User, GroupMember]]:
+    async def get_members_with_users(self, group_id: int) -> Sequence[tuple[User, GroupMember]]:
         stmt = (
             select(User, GroupMember)
             .join(GroupMember, GroupMember.user_id == User.id)
@@ -51,7 +45,7 @@ class GroupMemberRepository(BaseRepository[GroupMember]):
             .order_by(User.full_name)
         )
         result = await self.session.execute(stmt)
-        return result.all()
+        return [(user, member) for user, member in result.all()]
 
     async def get_member(self, group_id: int, user_id: int) -> GroupMember | None:
         result = await self.session.execute(

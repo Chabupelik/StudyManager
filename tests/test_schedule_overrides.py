@@ -271,9 +271,7 @@ class ScheduleOverridesTests(unittest.IsolatedAsyncioTestCase):
             res = await svc.update_override(req, user, bg)
 
         self.assertEqual(res, {"status": "ok"})
-        att_repo.move_lesson_time.assert_awaited_once_with(
-            1, "2026-12-07", "15:00", "15:30"
-        )
+        att_repo.move_lesson_time.assert_awaited_once_with(1, "2026-12-07", "15:00", "15:30")
         ovr_repo.delete_for_slot.assert_awaited_once_with(1, "2026-12-07", "15:00")
         ovr_repo.upsert.assert_awaited_once_with(
             group_id=1,
@@ -297,9 +295,7 @@ class ScheduleOverridesTests(unittest.IsolatedAsyncioTestCase):
             call_order.append("move_attendance")
 
         async def record_upsert(*args: object, **kwargs: object) -> None:
-            call_order.append(
-                f"upsert:{kwargs.get('time')}:{kwargs.get('is_canceled')}"
-            )
+            call_order.append(f"upsert:{kwargs.get('time')}:{kwargs.get('is_canceled')}")
 
         att_repo.move_lesson_time = AsyncMock(side_effect=record_move)
         ovr_repo.upsert = AsyncMock(side_effect=record_upsert)
@@ -429,9 +425,7 @@ class ScheduleOverridesTests(unittest.IsolatedAsyncioTestCase):
             res = await svc.delete_override("2026-12-07", "15:00", user, bg, group_id=1)
             self.assertEqual(res, {"status": "ok"})
             ovr_repo.delete_for_slot.assert_awaited_once_with(1, "2026-12-07", "15:00")
-            att_repo.delete_for_lesson.assert_awaited_once_with(
-                1, "2026-12-07", "15:00"
-            )
+            att_repo.delete_for_lesson.assert_awaited_once_with(1, "2026-12-07", "15:00")
             session.commit.assert_awaited_once()
             mock_inv.assert_awaited_once_with(None, 1)
             mock_ws.assert_awaited_once_with("2026-12-07")

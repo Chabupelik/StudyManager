@@ -26,9 +26,7 @@ from app.services.user_service import AuthUser
 logger = logging.getLogger(__name__)
 
 
-async def invalidate_group_stats_cache(
-    redis: aioredis.Redis | None, group_id: int
-) -> None:
+async def invalidate_group_stats_cache(redis: aioredis.Redis | None, group_id: int) -> None:
     if redis is None:
         return
     patterns = (
@@ -39,8 +37,7 @@ async def invalidate_group_stats_cache(
     try:
         keys: list[str] = []
         for pattern in patterns:
-            async for key in redis.scan_iter(match=pattern):
-                keys.append(key)
+            keys.extend([key async for key in redis.scan_iter(match=pattern)])
         if keys:
             await redis.delete(*keys)
     except Exception as e:
@@ -66,11 +63,12 @@ def _compute_base_times_for_date_memory(
     wday = date_obj.weekday()
     base_times = set()
     for l, day in base_lessons:
-        if day == wday:
-            if (l.valid_from is None or l.valid_from <= date_obj) and (
-                l.valid_until is None or l.valid_until >= date_obj
-            ):
-                base_times.add(l.start_time.strftime("%H:%M"))
+        if (
+            day == wday
+            and (l.valid_from is None or l.valid_from <= date_obj)
+            and (l.valid_until is None or l.valid_until >= date_obj)
+        ):
+            base_times.add(l.start_time.strftime("%H:%M"))
     return base_times
 
 
@@ -99,9 +97,7 @@ def count_active_lessons_for_day(
 
     count = sum(1 for t in base_times if (d_str, t) not in canceled_set)
     count += sum(
-        1
-        for dt, t in added_set
-        if dt == d_str and t not in base_times and t not in excluded_times
+        1 for dt, t in added_set if dt == d_str and t not in base_times and t not in excluded_times
     )
     return count
 
@@ -140,10 +136,7 @@ def compute_total_hours(
     total = 0
     curr = start_dt
     while curr <= end_dt:
-        total += (
-            count_active_lessons_for_day(curr, base_lessons, canceled_set, added_set)
-            * 2
-        )
+        total += count_active_lessons_for_day(curr, base_lessons, canceled_set, added_set) * 2
         curr += timedelta(days=1)
 
     return total
@@ -176,6 +169,8 @@ def aggregate_student_stats(
 
     for r in semester_records:
         sid = r.user_id
+        if sid is None:
+            continue
         if sid not in total:
             total[sid] = {"nb": 0, "uv": 0}
         if r.status == 1:
@@ -185,6 +180,8 @@ def aggregate_student_stats(
 
     for r in month_records:
         sid = r.user_id
+        if sid is None:
+            continue
         if sid not in month:
             month[sid] = {"nb": 0, "uv": 0}
         if r.status == 1:
@@ -216,11 +213,13 @@ def _get_subject_at_memory(
     date_obj = datetime.strptime(date_str, "%Y-%m-%d").date()
 
     for l, day in base_lessons:
-        if day == wday and l.start_time.strftime("%H:%M") == time_str:
-            if (l.valid_from is None or l.valid_from <= date_obj) and (
-                l.valid_until is None or l.valid_until >= date_obj
-            ):
-                return l.name, l.teacher
+        if (
+            day == wday
+            and l.start_time.strftime("%H:%M") == time_str
+            and (l.valid_from is None or l.valid_from <= date_obj)
+            and (l.valid_until is None or l.valid_until >= date_obj)
+        ):
+            return l.name, l.teacher
     return None, None
 
 
@@ -270,12 +269,10 @@ def compute_subject_stats(
                 ):
                     day_times.add(l.start_time.strftime("%H:%M"))
 
-        day_times.update(t for (dt, t) in override_map.keys() if dt == d_str)
+        day_times.update(t for (dt, t) in override_map if dt == d_str)
 
         for t_str in day_times:
-            name, teacher = _get_subject_at_memory(
-                d_str, t_str, wday, override_map, base_lessons
-            )
+            name, teacher = _get_subject_at_memory(d_str, t_str, wday, override_map, base_lessons)
             if name:
                 if name not in stats:
                     stats[name] = {
@@ -292,9 +289,7 @@ def compute_subject_stats(
         curr_dt += timedelta(days=1)
 
     for a in absences:
-        if semester_start and not (
-            semester_start <= a.date <= (semester_end or "9999-12-31")
-        ):
+        if semester_start and not (semester_start <= a.date <= (semester_end or "9999-12-31")):
             continue
         d_str, t_str = a.date, a.time
         wday = datetime.strptime(d_str, "%Y-%m-%d").weekday()
@@ -352,33 +347,22 @@ class StatsService:
             m_int = int(month)
             if m_int < 1 or m_int > 12:
                 raise ValueError
-        except (ValueError, TypeError):
+        except (ValueError, TypeError) as err:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Invalid year or month format",
-            )
+            ) from err
         month_prefix = f"{y_int}-{m_int:02d}-"
         return y_int, m_int, month_prefix
 
-    def _resolve_target_group(
-        self, group_id: int | None, current_user: AuthUser
-    ) -> int | None:
+    def _resolve_target_group(self, group_id: int | None, current_user: AuthUser) -> int | None:
         if not current_user.groups_roles and not current_user.is_superadmin:
             return None
         if group_id is not None:
-            if (
-                not current_user.is_superadmin
-                and str(group_id) not in current_user.groups_roles
-            ):
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden"
-                )
+            if not current_user.is_superadmin and str(group_id) not in current_user.groups_roles:
+                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
             return group_id
-        return (
-            int(next(iter(current_user.groups_roles.keys())))
-            if current_user.groups_roles
-            else 1
-        )
+        return int(next(iter(current_user.groups_roles.keys()))) if current_user.groups_roles else 1
 
     async def get_stats(
         self,
@@ -402,7 +386,9 @@ class StatsService:
             try:
                 cached = await self.redis.get(cache_key)
                 if cached is not None:
-                    return json.loads(cached)
+                    data = json.loads(cached)
+                    if isinstance(data, dict):
+                        return data
             except Exception as e:
                 logger.warning(
                     "Redis get stats failed for %s:%s-%s: %s",
@@ -420,19 +406,13 @@ class StatsService:
         semester_records = await self.att_repo.get_stats_for_period(
             target_group_id, sem_start, sem_end
         )
-        month_records = await self.att_repo.get_stats_for_month(
-            target_group_id, month_prefix
-        )
+        month_records = await self.att_repo.get_stats_for_month(target_group_id, month_prefix)
         overrides = await self.ovr_repo.get_for_group(target_group_id)
         base_lessons = await self.schedule_repo.get_lessons_with_days(target_group_id)
 
         aggregated = aggregate_student_stats(semester_records, month_records)
-        total_month_hours = compute_total_hours(
-            overrides, base_lessons, month_start, month_end
-        )
-        total_semester_hours = compute_total_hours(
-            overrides, base_lessons, sem_start, sem_end
-        )
+        total_month_hours = compute_total_hours(overrides, base_lessons, month_start, month_end)
+        total_semester_hours = compute_total_hours(overrides, base_lessons, sem_start, sem_end)
         total_lifetime_hours = compute_lifetime_hours(base_lessons, overrides)
 
         users = await self.user_repo.get_group_students(
@@ -496,7 +476,9 @@ class StatsService:
             try:
                 cached = await self.redis.get(cache_key)
                 if cached is not None:
-                    return json.loads(cached)
+                    data = json.loads(cached)
+                    if isinstance(data, dict):
+                        return data
             except Exception as e:
                 logger.warning(
                     "Redis get student absences failed for %s:%s: %s",
@@ -524,9 +506,7 @@ class StatsService:
                 active = compute_active_times(base_times, day_ovrs)
                 day_totals[d_str] = len(active) * 2
 
-            name, _ = _get_subject_at_memory(
-                d_str, t_str, weekday, override_map, base_lessons
-            )
+            name, _ = _get_subject_at_memory(d_str, t_str, weekday, override_map, base_lessons)
             if not name:
                 name = "Доп. занятие"
 
@@ -541,7 +521,7 @@ class StatsService:
                 }
             )
 
-        result.sort(key=lambda x: (x["date"], x["time"].zfill(5)), reverse=True)
+        result.sort(key=lambda x: (str(x["date"]), str(x["time"]).zfill(5)), reverse=True)
         response_data = {"absences": result}
 
         if self.redis is not None:
@@ -579,7 +559,9 @@ class StatsService:
             try:
                 cached = await self.redis.get(cache_key)
                 if cached is not None:
-                    return json.loads(cached)
+                    data = json.loads(cached)
+                    if isinstance(data, dict):
+                        return data
             except Exception as e:
                 logger.warning(
                     "Redis get student subject stats failed for %s:%s: %s",

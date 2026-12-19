@@ -13,8 +13,8 @@ class DutyAssignRequest(BaseModel):
     def validate_date(cls, v: str) -> str:
         try:
             datetime.strptime(v, "%Y-%m-%d")
-        except ValueError:
-            raise ValueError("Date must be in YYYY-MM-DD format")
+        except ValueError as err:
+            raise ValueError("Date must be in YYYY-MM-DD format") from err
         return v
 
 

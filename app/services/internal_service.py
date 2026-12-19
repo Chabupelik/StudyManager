@@ -163,9 +163,7 @@ class InternalService:
         students = await self.user_repo.get_group_students(
             target_group.id, exclude_attendance_exempt=True
         )
-        month_records = await self.att_repo.get_stats_for_month(
-            target_group.id, month_prefix
-        )
+        month_records = await self.att_repo.get_stats_for_month(target_group.id, month_prefix)
         overrides = await self.ovr_repo.get_for_group(target_group.id)
         base_lessons = await self.schedule_repo.get_lessons_with_days(target_group.id)
         grey_days = compute_inactive_month_days(overrides, base_lessons, year, month)
@@ -197,9 +195,7 @@ class InternalService:
             year=year,
             month=month,
             grey_days=grey_days,
-            students=[
-                ReportStudentItem(id=s.id, full_name=s.full_name) for s in students
-            ],
+            students=[ReportStudentItem(id=s.id, full_name=s.full_name) for s in students],
             records=records,
         )
 

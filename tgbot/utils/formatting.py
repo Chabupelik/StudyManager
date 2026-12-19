@@ -77,9 +77,7 @@ async def format_vk_forwards(
         lines.append(f"{prefix}<b>{html.escape(author)}</b>: {content}")
 
         if fwd.get("fwd_messages"):
-            lines.extend(
-                await format_vk_forwards(fwd["fwd_messages"], resolve_name, level + 1)
-            )
+            lines.extend(await format_vk_forwards(fwd["fwd_messages"], resolve_name, level + 1))
     return lines
 
 

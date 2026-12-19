@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Annotated
+
 from fastapi import APIRouter, BackgroundTasks, Path
 
 from app.api.dependencies import CurrentUser
@@ -44,9 +46,7 @@ async def delete_override(
     service: ScheduleSrv,
     group_id: int | None = None,
 ) -> dict:
-    return await service.delete_override(
-        date, time, current_user, background_tasks, group_id
-    )
+    return await service.delete_override(date, time, current_user, background_tasks, group_id)
 
 
 @router.get("/admin/base", response_model=list[BaseScheduleResponse])
@@ -61,10 +61,10 @@ async def get_base_schedule(
 @router.post("/admin/base/{group_id}/{day_of_week}")
 async def create_base_lesson(
     group_id: int,
-    day_of_week: int = Path(..., ge=0, le=6),
-    body: BaseLessonCreateRequest = ...,
-    current_user: CurrentUser = ...,
-    service: ScheduleSrv = ...,
+    day_of_week: Annotated[int, Path(ge=0, le=6)],
+    body: BaseLessonCreateRequest,
+    current_user: CurrentUser,
+    service: ScheduleSrv,
 ) -> dict:
     return await service.create_base_lesson(group_id, day_of_week, body, current_user)
 

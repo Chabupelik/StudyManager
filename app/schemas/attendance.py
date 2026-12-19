@@ -16,8 +16,8 @@ class AttendanceUpdateRequest(BaseModel):
     def validate_time(cls, v: str) -> str:
         try:
             datetime.strptime(v, "%H:%M")
-        except ValueError:
-            raise ValueError("Time must be in HH:MM format")
+        except ValueError as err:
+            raise ValueError("Time must be in HH:MM format") from err
         return v
 
     @field_validator("date")
@@ -25,8 +25,8 @@ class AttendanceUpdateRequest(BaseModel):
     def validate_date(cls, v: str) -> str:
         try:
             datetime.strptime(v, "%Y-%m-%d")
-        except ValueError:
-            raise ValueError("Date must be in YYYY-MM-DD format")
+        except ValueError as err:
+            raise ValueError("Date must be in YYYY-MM-DD format") from err
         return v
 
 

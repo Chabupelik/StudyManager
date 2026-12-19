@@ -18,9 +18,7 @@ class BackendApiRepository:
 
     async def open(self) -> None:
         if self._session is None or self._session.closed:
-            self._session = aiohttp.ClientSession(
-                timeout=aiohttp.ClientTimeout(total=10)
-            )
+            self._session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10))
 
     async def close(self) -> None:
         if self._session is not None and not self._session.closed:
@@ -42,11 +40,11 @@ class BackendApiRepository:
         *,
         json: dict[str, Any] | None = None,
         params: dict[str, Any] | None = None,
-        timeout: int = 10,
+        request_timeout: int = 10,
     ) -> tuple[int, Any]:
         url = f"{self.api_base}{path}"
         headers = self._headers(json_body=json is not None)
-        req_timeout = aiohttp.ClientTimeout(total=timeout)
+        req_timeout = aiohttp.ClientTimeout(total=request_timeout)
 
         if self._session is not None and not self._session.closed:
             async with self._session.request(
@@ -59,11 +57,11 @@ class BackendApiRepository:
             ) as resp:
                 return await self._parse_response(resp)
 
-        async with aiohttp.ClientSession(timeout=req_timeout) as temp_session:
-            async with temp_session.request(
-                method, url, json=json, params=params, headers=headers
-            ) as resp:
-                return await self._parse_response(resp)
+        async with (
+            aiohttp.ClientSession(timeout=req_timeout) as temp_session,
+            temp_session.request(method, url, json=json, params=params, headers=headers) as resp,
+        ):
+            return await self._parse_response(resp)
 
     @staticmethod
     async def _parse_response(resp: aiohttp.ClientResponse) -> tuple[int, Any]:
@@ -134,9 +132,7 @@ class BackendApiRepository:
 
     async def get_vk_by_tg(self, tg_msg_id: int) -> int | None:
         try:
-            status, data = await self._request(
-                "GET", f"/internal/bridge/by-tg/{tg_msg_id}"
-            )
+            status, data = await self._request("GET", f"/internal/bridge/by-tg/{tg_msg_id}")
             if status == 200 and isinstance(data, dict) and data.get("vk_msg_id"):
                 return int(data["vk_msg_id"])
         except Exception as exc:
@@ -145,9 +141,7 @@ class BackendApiRepository:
 
     async def get_tg_by_vk(self, vk_msg_id: int) -> int | None:
         try:
-            status, data = await self._request(
-                "GET", f"/internal/bridge/by-vk/{vk_msg_id}"
-            )
+            status, data = await self._request("GET", f"/internal/bridge/by-vk/{vk_msg_id}")
             if status == 200 and isinstance(data, dict) and data.get("tg_msg_id"):
                 return int(data["tg_msg_id"])
         except Exception as exc:

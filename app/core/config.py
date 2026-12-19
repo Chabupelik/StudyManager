@@ -33,7 +33,7 @@ class Settings(BaseSettings):
     api_keys: str = ""
 
     postgres_user: str = "postgres"
-    postgres_password: str = "postgres"
+    postgres_password: str = "postgres"  # noqa: S105
     postgres_db: str = "postgres"
     postgres_host: str = "db"
     postgres_port: int = 5432

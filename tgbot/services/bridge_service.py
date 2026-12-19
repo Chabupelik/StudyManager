@@ -103,9 +103,7 @@ class BridgeService:
             group_id = message.media_group_id
             if group_id not in self._album_cache:
                 self._album_cache[group_id] = []
-                task = asyncio.create_task(
-                    self._flush_album_later(group_id, target_vk_peer)
-                )
+                task = asyncio.create_task(self._flush_album_later(group_id, target_vk_peer))
                 self._track_task(task)
             self._album_cache[group_id].append(message)
             return
@@ -127,9 +125,7 @@ class BridgeService:
         bot = first_msg.bot
 
         tg_user_id = first_msg.from_user.id
-        name = self.context_service.get_tg_display_name(
-            tg_user_id, first_msg.from_user.full_name
-        )
+        name = self.context_service.get_tg_display_name(tg_user_id, first_msg.from_user.full_name)
 
         if first_msg.from_user.username:
             vk_text_parts = [f"✈️ [TG] {name} ({first_msg.from_user.username})"]
@@ -168,15 +164,11 @@ class BridgeService:
                 break
             try:
                 if msg.photo:
-                    photo_bytes = await safe_download_tg_file(
-                        bot, msg.photo[-1].file_id
-                    )
+                    photo_bytes = await safe_download_tg_file(bot, msg.photo[-1].file_id)
                     if isinstance(photo_bytes, bytes):
                         if attachments:
                             await asyncio.sleep(1.5)
-                        att = await self.vk_api.upload_photo(
-                            photo_bytes, target_vk_peer
-                        )
+                        att = await self.vk_api.upload_photo(photo_bytes, target_vk_peer)
                         if att:
                             attachments.append(att)
 
@@ -184,9 +176,7 @@ class BridgeService:
                     doc_bytes = await safe_download_tg_file(bot, msg.document.file_id)
                     fname = msg.document.file_name or f"file_{uuid.uuid4().hex[:6]}"
                     if isinstance(doc_bytes, bytes):
-                        att = await self.vk_api.upload_document(
-                            doc_bytes, fname, target_vk_peer
-                        )
+                        att = await self.vk_api.upload_document(doc_bytes, fname, target_vk_peer)
                         handle_upload_result(att, fname, "📄")
                     elif doc_bytes == "TOO_BIG":
                         vk_text_parts.append(
@@ -197,23 +187,17 @@ class BridgeService:
                     audio_bytes = await safe_download_tg_file(bot, msg.audio.file_id)
                     fname = msg.audio.file_name or "audio.mp3"
                     if isinstance(audio_bytes, bytes):
-                        att = await self.vk_api.upload_document(
-                            audio_bytes, fname, target_vk_peer
-                        )
+                        att = await self.vk_api.upload_document(audio_bytes, fname, target_vk_peer)
                         handle_upload_result(att, fname, "🎵")
                     elif audio_bytes == "TOO_BIG":
-                        vk_text_parts.append(
-                            f"🎵 <i>[Аудиофайл {fname} больше 20МБ]</i>"
-                        )
+                        vk_text_parts.append(f"🎵 <i>[Аудиофайл {fname} больше 20МБ]</i>")
                     if not text_content:
                         text_content = "🎵 [Аудиофайл]"
 
                 elif msg.voice:
                     voice_bytes = await safe_download_tg_file(bot, msg.voice.file_id)
                     if isinstance(voice_bytes, bytes):
-                        att = await self.vk_api.upload_voice(
-                            voice_bytes, target_vk_peer
-                        )
+                        att = await self.vk_api.upload_voice(voice_bytes, target_vk_peer)
                         if att:
                             attachments.append(att)
                     if not text_content:
@@ -223,9 +207,7 @@ class BridgeService:
                     video_bytes = await safe_download_tg_file(bot, msg.video.file_id)
                     fname = msg.video.file_name or f"video_{uuid.uuid4().hex[:6]}.mp4"
                     if isinstance(video_bytes, bytes):
-                        att = await self.vk_api.upload_document(
-                            video_bytes, fname, target_vk_peer
-                        )
+                        att = await self.vk_api.upload_document(video_bytes, fname, target_vk_peer)
                         handle_upload_result(att, fname, "🎥")
                     elif video_bytes == "TOO_BIG":
                         vk_text_parts.append(
@@ -233,9 +215,7 @@ class BridgeService:
                         )
 
                 elif msg.sticker:
-                    sticker_bytes = await safe_download_tg_file(
-                        bot, msg.sticker.file_id
-                    )
+                    sticker_bytes = await safe_download_tg_file(bot, msg.sticker.file_id)
                     fname = f"sticker_{uuid.uuid4().hex[:6]}.webp"
                     if isinstance(sticker_bytes, bytes):
                         att = await self.vk_api.upload_document(
@@ -261,13 +241,9 @@ class BridgeService:
 
         vk_text = "\n\n".join(vk_text_parts)
         attachment_str = ",".join(attachments)
-        vk_msg_id = await self.vk_api.send_message(
-            vk_text, target_vk_peer, attachment_str
-        )
+        vk_msg_id = await self.vk_api.send_message(vk_text, target_vk_peer, attachment_str)
         if vk_msg_id:
-            await self.backend_api.save_bridge_links(
-                [m.message_id for m in messages], vk_msg_id
-            )
+            await self.backend_api.save_bridge_links([m.message_id for m in messages], vk_msg_id)
 
     async def handle_tg_edit(self, message: types.Message) -> None:
         if not message.from_user or message.from_user.is_bot:
@@ -289,9 +265,7 @@ class BridgeService:
             old_attachments = await self.vk_api.get_attachments_str(
                 vk_msg_id, peer_id=target_vk_peer
             )
-            await self.vk_api.edit_message(
-                vk_msg_id, target_vk_peer, new_vk_text, old_attachments
-            )
+            await self.vk_api.edit_message(vk_msg_id, target_vk_peer, new_vk_text, old_attachments)
         except Exception as exc:
             logger.error("Failed to edit message in VK: %s", exc)
 
@@ -330,9 +304,7 @@ class BridgeService:
             ]
         )
         delay = self.media_fetch_delay if has_attachments else self.text_fetch_delay
-        task = asyncio.create_task(
-            self._process_delayed_vk_msg(msg, tg_target_chat, delay, bot)
-        )
+        task = asyncio.create_task(self._process_delayed_vk_msg(msg, tg_target_chat, delay, bot))
         self._track_task(task)
 
     async def _format_vk_message_html(
@@ -344,17 +316,11 @@ class BridgeService:
 
         if "reply_message" in msg:
             reply_msg = msg["reply_message"]
-            reply_author = await self.resolve_vk_author_name(
-                int(reply_msg.get("from_id", 0))
-            )
-            parts.append(
-                format_vk_reply_quote(reply_author, str(reply_msg.get("text", "")))
-            )
+            reply_author = await self.resolve_vk_author_name(int(reply_msg.get("from_id", 0)))
+            parts.append(format_vk_reply_quote(reply_author, str(reply_msg.get("text", ""))))
 
         if msg.get("fwd_messages"):
-            fwd_lines = await format_vk_forwards(
-                msg["fwd_messages"], self.resolve_vk_author_name
-            )
+            fwd_lines = await format_vk_forwards(msg["fwd_messages"], self.resolve_vk_author_name)
             parts.append("<b>✉️ Пересланные сообщения:</b>\n" + "\n".join(fwd_lines))
 
         text = str(msg.get("text", ""))
@@ -397,9 +363,7 @@ class BridgeService:
         except Exception as exc:
             logger.error("Failed to refresh VK message details: %s", exc)
 
-        tg_text, all_attachments = await self._format_vk_message_html(
-            current_msg, edited=False
-        )
+        tg_text, all_attachments = await self._format_vk_message_html(current_msg, edited=False)
 
         photos: list[BufferedInputFile] = []
         docs: list[BufferedInputFile] = []
@@ -453,21 +417,22 @@ class BridgeService:
                     caption = tg_text if not caption_used else None
                     if len(chunk) == 1:
                         sent_msgs.append(
-                            await bot.send_photo(
-                                target_chat, photo=chunk[0], caption=caption
-                            )
+                            await bot.send_photo(target_chat, photo=chunk[0], caption=caption)
                         )
                     else:
-                        media = [
+                        media: list[
+                            types.InputMediaAudio
+                            | types.InputMediaDocument
+                            | types.InputMediaPhoto
+                            | types.InputMediaVideo
+                        ] = [
                             InputMediaPhoto(
                                 media=photo,
                                 caption=caption if idx == 0 else None,
                             )
                             for idx, photo in enumerate(chunk)
                         ]
-                        sent_msgs.extend(
-                            await bot.send_media_group(target_chat, media=media)
-                        )
+                        sent_msgs.extend(await bot.send_media_group(target_chat, media=media))
                     caption_used = True
 
             for doc in docs:
@@ -525,9 +490,7 @@ class BridgeService:
 
         tg_msg_id = await self.backend_api.get_tg_by_vk(int(vk_search_id))
         if tg_msg_id is None:
-            logger.warning(
-                "VK edit: TG bridge link not found for VK msg %s", vk_search_id
-            )
+            logger.warning("VK edit: TG bridge link not found for VK msg %s", vk_search_id)
             return
 
         tg_text, _ = await self._format_vk_message_html(msg, edited=True)

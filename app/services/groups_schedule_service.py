@@ -103,9 +103,7 @@ class GroupsScheduleService:
                 detail="Group not found",
             )
 
-        existing = await self.schedule_repo.get_by_group_and_day(
-            group_id, body.day_of_week
-        )
+        existing = await self.schedule_repo.get_by_group_and_day(group_id, body.day_of_week)
         if existing is not None:
             day_name = _DAY_NAMES.get(body.day_of_week, "?")
             raise HTTPException(
@@ -182,9 +180,7 @@ class GroupsScheduleService:
         if schedule is None:
             return TodayLessonResponse(schedule_id=0, day_of_week=dow, lessons=[])
 
-        lessons = await self.schedule_repo.get_active_lessons_for_date(
-            schedule.id, today
-        )
+        lessons = await self.schedule_repo.get_active_lessons_for_date(schedule.id, today)
         return TodayLessonResponse(
             schedule_id=schedule.id,
             day_of_week=dow,
@@ -201,9 +197,7 @@ class GroupsScheduleService:
             try:
                 cached = await self.redis.get(cache_key)
                 if cached is not None:
-                    return [
-                        ScheduleResponse.model_validate(x) for x in json.loads(cached)
-                    ]
+                    return [ScheduleResponse.model_validate(x) for x in json.loads(cached)]
             except Exception as e:
                 logger.warning("Redis get full schedule failed for %s: %s", group_id, e)
 
@@ -247,9 +241,7 @@ class GroupsScheduleService:
         return res
 
 
-def get_groups_schedule_service(
-    db: DbSession, redis: RedisClient
-) -> GroupsScheduleService:
+def get_groups_schedule_service(db: DbSession, redis: RedisClient) -> GroupsScheduleService:
     return GroupsScheduleService(
         session=db,
         schedule_repo=ScheduleRepository(db),
@@ -258,6 +250,4 @@ def get_groups_schedule_service(
     )
 
 
-GroupsScheduleSrv = Annotated[
-    GroupsScheduleService, Depends(get_groups_schedule_service)
-]
+GroupsScheduleSrv = Annotated[GroupsScheduleService, Depends(get_groups_schedule_service)]

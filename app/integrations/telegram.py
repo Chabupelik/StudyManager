@@ -32,10 +32,10 @@ async def send_message(
                 timeout=10,
             )
             data = resp.json()
+            if not isinstance(data, dict):
+                return None
             if not data.get("ok"):
-                logger.error(
-                    "[telegram] sendMessage error: %s", data.get("description")
-                )
+                logger.error("[telegram] sendMessage error: %s", data.get("description"))
             return data
         except Exception:
             logger.exception("[telegram] sendMessage failed for chat_id=%s", chat_id)
@@ -52,12 +52,13 @@ async def check_membership(user_id: int) -> str | None:
                 timeout=10,
             )
             data = resp.json()
-            if data.get("ok"):
-                return data.get("result", {}).get("status")
+            if isinstance(data, dict) and data.get("ok"):
+                status_val = data.get("result", {}).get("status")
+                return str(status_val) if status_val is not None else None
             logger.error(
                 "[telegram] getChatMember error for user_id=%s: %s",
                 user_id,
-                data.get("description"),
+                data.get("description") if isinstance(data, dict) else data,
             )
         except Exception:
             logger.exception("[telegram] getChatMember failed for user_id=%s", user_id)

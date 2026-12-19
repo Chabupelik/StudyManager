@@ -10,9 +10,7 @@ from app.repositories.base import BaseRepository
 
 
 class AuditRepository(BaseRepository):
-    async def log_action(
-        self, admin_name: str, action_type: str, details: str
-    ) -> ActionLog:
+    async def log_action(self, admin_name: str, action_type: str, details: str) -> ActionLog:
         now = time.time()
         entry = ActionLog(
             admin_name=admin_name,
@@ -21,9 +19,7 @@ class AuditRepository(BaseRepository):
             created_at=now,
         )
         self.session.add(entry)
-        await self.session.execute(
-            delete(ActionLog).where(ActionLog.created_at < now - 604800)
-        )
+        await self.session.execute(delete(ActionLog).where(ActionLog.created_at < now - 604800))
         return entry
 
     async def get_action_logs(
@@ -54,17 +50,13 @@ class AuditRepository(BaseRepository):
         return logs, users, actions
 
     async def delete_action_log(self, log_id: int) -> None:
-        result = await self.session.execute(
-            select(ActionLog).where(ActionLog.id == log_id)
-        )
+        result = await self.session.execute(select(ActionLog).where(ActionLog.id == log_id))
         log = result.scalar_one_or_none()
         if log:
             await self.session.delete(log)
 
     async def upsert_admin_online(self, user_id: int, name: str) -> None:
-        stmt = pg_insert(AdminOnline).values(
-            user_id=user_id, name=name, last_seen=time.time()
-        )
+        stmt = pg_insert(AdminOnline).values(user_id=user_id, name=name, last_seen=time.time())
         stmt = stmt.on_conflict_do_update(
             index_elements=["user_id"],
             set_={"name": stmt.excluded.name, "last_seen": stmt.excluded.last_seen},

@@ -12,9 +12,7 @@ from app.repositories.base import BaseRepository
 class ScheduleRepository(BaseRepository[Schedule]):
     model = Schedule
 
-    async def get_by_group_and_day(
-        self, group_id: int, day_of_week: int
-    ) -> Schedule | None:
+    async def get_by_group_and_day(self, group_id: int, day_of_week: int) -> Schedule | None:
         result = await self.session.execute(
             select(Schedule).where(
                 Schedule.group_id == group_id,
@@ -25,9 +23,7 @@ class ScheduleRepository(BaseRepository[Schedule]):
 
     async def get_all_for_group(self, group_id: int) -> Sequence[Schedule]:
         result = await self.session.execute(
-            select(Schedule)
-            .where(Schedule.group_id == group_id)
-            .order_by(Schedule.day_of_week)
+            select(Schedule).where(Schedule.group_id == group_id).order_by(Schedule.day_of_week)
         )
         return result.scalars().all()
 
@@ -127,9 +123,7 @@ class ScheduleRepository(BaseRepository[Schedule]):
         )
         return result.scalars().all()
 
-    async def get_lessons_for_schedules(
-        self, schedule_ids: Sequence[int]
-    ) -> Sequence[Lesson]:
+    async def get_lessons_for_schedules(self, schedule_ids: Sequence[int]) -> Sequence[Lesson]:
         if not schedule_ids:
             return []
         result = await self.session.execute(
@@ -174,12 +168,10 @@ class ScheduleRepository(BaseRepository[Schedule]):
 
     async def get_lessons_with_days(self, group_id: int) -> list[tuple[Lesson, int]]:
         stmt = (
-            select(Lesson, Schedule.day_of_week)
-            .join(Schedule)
-            .where(Schedule.group_id == group_id)
+            select(Lesson, Schedule.day_of_week).join(Schedule).where(Schedule.group_id == group_id)
         )
         res = await self.session.execute(stmt)
-        return list(res.all())
+        return [(lesson, day) for lesson, day in res.all()]
 
     async def get_base_times_for_date(self, group_id: int, date_str: str) -> set[str]:
         weekday = datetime.strptime(date_str, "%Y-%m-%d").weekday()
@@ -199,9 +191,7 @@ class ScheduleRepository(BaseRepository[Schedule]):
         times = result.scalars().all()
         return {t.strftime("%H:%M") for t in times}
 
-    async def get_base_lessons_for_date(
-        self, group_id: int, date_str: str
-    ) -> Sequence[Lesson]:
+    async def get_base_lessons_for_date(self, group_id: int, date_str: str) -> Sequence[Lesson]:
         weekday = datetime.strptime(date_str, "%Y-%m-%d").weekday()
         date_obj = datetime.strptime(date_str, "%Y-%m-%d").date()
 
@@ -219,9 +209,7 @@ class ScheduleRepository(BaseRepository[Schedule]):
         result = await self.session.execute(stmt)
         return result.scalars().all()
 
-    async def get_teacher_for_lesson_name(
-        self, group_id: int, lesson_name: str
-    ) -> str | None:
+    async def get_teacher_for_lesson_name(self, group_id: int, lesson_name: str) -> str | None:
         stmt = (
             select(Lesson.teacher)
             .join(Schedule)

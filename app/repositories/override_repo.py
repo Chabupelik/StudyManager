@@ -31,9 +31,7 @@ class OverrideRepository(BaseRepository[Override]):
         return list(result.scalars().all())
 
     async def get_for_group(self, group_id: int) -> list[Override]:
-        result = await self.session.execute(
-            select(Override).where(Override.group_id == group_id)
-        )
+        result = await self.session.execute(select(Override).where(Override.group_id == group_id))
         return list(result.scalars().all())
 
     async def delete_for_slot(self, group_id: int, date: str, time: str) -> bool:

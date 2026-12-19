@@ -13,12 +13,8 @@ class Group(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(50), nullable=False, unique=True)
-    tg_chat_id: Mapped[int | None] = mapped_column(
-        BigInteger, nullable=True, unique=True
-    )
-    vk_peer_id: Mapped[int | None] = mapped_column(
-        BigInteger, nullable=True, unique=True
-    )
+    tg_chat_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, unique=True)
+    vk_peer_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, unique=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

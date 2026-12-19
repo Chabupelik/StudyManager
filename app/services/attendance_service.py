@@ -16,7 +16,11 @@ from app.repositories.group_member_repo import GroupMemberRepository
 from app.repositories.override_repo import OverrideRepository
 from app.repositories.schedule_repo import ScheduleRepository
 from app.repositories.user_repo import UserRepository
-from app.schemas.attendance import AttendanceUpdateRequest, LessonDetailsResponse
+from app.schemas.attendance import (
+    AttendanceUpdateRequest,
+    LessonDetailsResponse,
+    StudentAttendanceRow,
+)
 from app.services.schedule_service import (
     compute_active_times,
     get_subject_at,
@@ -30,11 +34,11 @@ logger = logging.getLogger("studymanager_api")
 def _parse_date(date: str) -> datetime:
     try:
         return datetime.strptime(date, "%Y-%m-%d")
-    except ValueError:
+    except ValueError as err:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Invalid date format: {date!r}. Expected YYYY-MM-DD.",
-        )
+        ) from err
 
 
 def _format_status(status_code: int) -> str:
@@ -81,13 +85,12 @@ class AttendanceService:
         )
         return bool(base_lesson and base_lesson.is_homeroom)
 
-    async def _get_lesson_name(
-        self, group_id: int, date: str, time: str, weekday: int
-    ) -> str:
+    async def _get_lesson_name(self, group_id: int, date: str, time: str, weekday: int) -> str:
         overrides = await self.ovr_repo.get_for_date(group_id, date)
         ovr_map = {o.time: o for o in overrides}
-        if time in ovr_map and ovr_map[time].new_name:
-            return ovr_map[time].new_name
+        ovr = ovr_map.get(time)
+        if ovr and ovr.new_name:
+            return ovr.new_name
         name, _ = await get_subject_at(self.session, group_id, date, time, weekday, {})
         return name or "Пара"
 
@@ -109,19 +112,14 @@ class AttendanceService:
         self._check_group_access(group_id, user)
 
         current_att = {
-            r.user_id: r
-            for r in await self.att_repo.get_for_lesson(group_id, date, time)
+            r.user_id: r for r in await self.att_repo.get_for_lesson(group_id, date, time)
         }
         all_day_att = await self.att_repo.get_for_date(group_id, date)
 
         overrides = await self.ovr_repo.get_for_date(group_id, date)
-        base_lessons = await self.schedule_repo.get_base_lessons_for_date(
-            group_id, date
-        )
+        base_lessons = await self.schedule_repo.get_base_lessons_for_date(group_id, date)
         excluded_times = {
-            l.start_time.strftime("%H:%M")
-            for l in base_lessons
-            if l.is_homeroom or l.is_hidden
+            l.start_time.strftime("%H:%M") for l in base_lessons if l.is_homeroom or l.is_hidden
         }
 
         base_times = {
@@ -133,13 +131,15 @@ class AttendanceService:
 
         student_day_map: dict[int, dict[str, int]] = {}
         for r in all_day_att:
+            if r.user_id is None:
+                continue
             if r.user_id not in student_day_map:
                 student_day_map[r.user_id] = {}
             student_day_map[r.user_id][r.time] = r.status
 
         users = await self.user_repo.get_group_students_with_exempt_flag(group_id)
 
-        result = []
+        result: list[StudentAttendanceRow] = []
         for u, is_att_exempt in users:
             s_id = u.id
             if is_att_exempt:
@@ -154,21 +154,19 @@ class AttendanceService:
                 is_all_day = False
                 if curr_status > 0 and active_times:
                     marks = student_day_map.get(s_id, {})
-                    matches = sum(
-                        1 for t in active_times if marks.get(t, 0) == curr_status
-                    )
+                    matches = sum(1 for t in active_times if marks.get(t, 0) == curr_status)
                     is_all_day = matches == len(active_times)
 
             result.append(
-                {
-                    "id": s_id,
-                    "tg_id": u.tg_user_id or 0,
-                    "name": u.full_name,
-                    "status": curr_status,
-                    "reason": curr_reason,
-                    "is_all_day": is_all_day,
-                    "is_attendance_exempt": is_att_exempt,
-                }
+                StudentAttendanceRow(
+                    id=s_id,
+                    tg_id=u.tg_user_id or 0,
+                    name=u.full_name,
+                    status=curr_status,
+                    reason=curr_reason,
+                    is_all_day=is_all_day,
+                    is_attendance_exempt=is_att_exempt,
+                )
             )
 
         is_homeroom = await self._is_homeroom_lesson(group_id, date, time, dt.weekday())
@@ -190,9 +188,7 @@ class AttendanceService:
                 detail="Нельзя отмечать посещаемость для освобожденного студента",
             )
 
-        if await self._is_homeroom_lesson(
-            data.group_id, data.date, data.time, dt.weekday()
-        ):
+        if await self._is_homeroom_lesson(data.group_id, data.date, data.time, dt.weekday()):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Нельзя отмечать посещаемость на классном часе",
@@ -207,21 +203,15 @@ class AttendanceService:
             reason=data.reason or "",
         )
 
-        lesson_name = await self._get_lesson_name(
-            data.group_id, data.date, data.time, dt.weekday()
-        )
+        lesson_name = await self._get_lesson_name(data.group_id, data.date, data.time, dt.weekday())
         admin_name = get_display_name(user)
         stat_str = _format_status(data.status)
         user_obj = await self.user_repo.get_by_id(data.student_id)
         student_name = user_obj.full_name if user_obj else f"Студент {data.student_id}"
         fmt_date = dt.strftime("%d.%m")
-        log_details = (
-            f"{fmt_date} | {data.time} | {lesson_name}\n{student_name} ➔ {stat_str}"
-        )
+        log_details = f"{fmt_date} | {data.time} | {lesson_name}\n{student_name} ➔ {stat_str}"
 
-        log_entry = await self._log_action(
-            admin_name, "Изменение отметки", log_details, user.id
-        )
+        log_entry = await self._log_action(admin_name, "Изменение отметки", log_details, user.id)
         await self.session.commit()
 
         try:
@@ -268,13 +258,9 @@ class AttendanceService:
             )
 
         overrides = await self.ovr_repo.get_for_date(data.group_id, data.date)
-        base_lessons = await self.schedule_repo.get_base_lessons_for_date(
-            data.group_id, data.date
-        )
+        base_lessons = await self.schedule_repo.get_base_lessons_for_date(data.group_id, data.date)
         excluded_times = {
-            l.start_time.strftime("%H:%M")
-            for l in base_lessons
-            if l.is_homeroom or l.is_hidden
+            l.start_time.strftime("%H:%M") for l in base_lessons if l.is_homeroom or l.is_hidden
         }
 
         base_times = {

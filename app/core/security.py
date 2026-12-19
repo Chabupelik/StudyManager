@@ -22,14 +22,14 @@ def validate_tg_init_data(init_data: str) -> dict | None:
             return None
 
         data_check = "\n".join(f"{k}={v}" for k, v in sorted(parsed.items()))
-        secret = hmac.new(
-            b"WebAppData", settings.bot_token.encode(), hashlib.sha256
-        ).digest()
+        secret = hmac.new(b"WebAppData", settings.bot_token.encode(), hashlib.sha256).digest()
         expected = hmac.new(secret, data_check.encode(), hashlib.sha256).hexdigest()
         if not hmac.compare_digest(expected, hash_tg):
             return None
 
         user_data = json.loads(parsed.get("user", "{}"))
+        if not isinstance(user_data, dict):
+            return None
         if "auth_date" in parsed:
             user_data["auth_date"] = parsed["auth_date"]
         return user_data
@@ -55,9 +55,7 @@ def validate_vk_sign(query_string: str, protected_key: str) -> dict | None:
             sorted_query.encode("utf-8"),
             hashlib.sha256,
         ).digest()
-        expected_sign = (
-            base64.urlsafe_b64encode(computed_hash).decode("utf-8").rstrip("=")
-        )
+        expected_sign = base64.urlsafe_b64encode(computed_hash).decode("utf-8").rstrip("=")
 
         if hmac.compare_digest(client_sign, expected_sign):
             return vk_params
@@ -71,9 +69,7 @@ def create_logs_token() -> str:
     settings = get_settings()
     expires = int(time.time()) + 3600
     payload = str(expires).encode()
-    signature = hmac.new(
-        settings.logs_secret_key.encode(), payload, hashlib.sha256
-    ).hexdigest()
+    signature = hmac.new(settings.logs_secret_key.encode(), payload, hashlib.sha256).hexdigest()
     return f"{expires}.{signature}"
 
 

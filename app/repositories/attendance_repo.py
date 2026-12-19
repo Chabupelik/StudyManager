@@ -42,9 +42,7 @@ class AttendanceRepository(BaseRepository):
         )
         await self.session.execute(stmt)
 
-    async def get_for_lesson(
-        self, group_id: int, date: str, time: str
-    ) -> list[Attendance]:
+    async def get_for_lesson(self, group_id: int, date: str, time: str) -> list[Attendance]:
         result = await self.session.execute(
             select(Attendance).where(
                 Attendance.group_id == group_id,
@@ -56,15 +54,11 @@ class AttendanceRepository(BaseRepository):
 
     async def get_for_date(self, group_id: int, date: str) -> list[Attendance]:
         result = await self.session.execute(
-            select(Attendance).where(
-                Attendance.group_id == group_id, Attendance.date == date
-            )
+            select(Attendance).where(Attendance.group_id == group_id, Attendance.date == date)
         )
         return list(result.scalars().all())
 
-    async def get_student_absences(
-        self, group_id: int, user_id: int
-    ) -> list[Attendance]:
+    async def get_student_absences(self, group_id: int, user_id: int) -> list[Attendance]:
         result = await self.session.execute(
             select(Attendance).where(
                 Attendance.group_id == group_id,
@@ -74,9 +68,7 @@ class AttendanceRepository(BaseRepository):
         )
         return list(result.scalars().all())
 
-    async def get_absent_count_by_time(
-        self, group_id: int, date: str
-    ) -> dict[str, int]:
+    async def get_absent_count_by_time(self, group_id: int, date: str) -> dict[str, int]:
         result = await self.session.execute(
             select(Attendance.time, func.count(Attendance.id))
             .join(GroupMember, GroupMember.user_id == Attendance.user_id)
@@ -85,9 +77,7 @@ class AttendanceRepository(BaseRepository):
                 Attendance.date == date,
                 Attendance.status > 0,
                 GroupMember.group_id == group_id,
-                GroupMember.role.in_(
-                    [MemberRole.student, MemberRole.headman, MemberRole.deputy]
-                ),
+                GroupMember.role.in_([MemberRole.student, MemberRole.headman, MemberRole.deputy]),
                 GroupMember.is_attendance_exempt.is_(False),
             )
             .group_by(Attendance.time)
@@ -121,9 +111,7 @@ class AttendanceRepository(BaseRepository):
 
     async def get_all_stats(self, group_id: int) -> list[Attendance]:
         result = await self.session.execute(
-            select(Attendance).where(
-                Attendance.group_id == group_id, Attendance.status > 0
-            )
+            select(Attendance).where(Attendance.group_id == group_id, Attendance.status > 0)
         )
         return list(result.scalars().all())
 
@@ -140,9 +128,7 @@ class AttendanceRepository(BaseRepository):
         )
         return list(result.scalars().all())
 
-    async def get_stats_for_month(
-        self, group_id: int, month_prefix: str
-    ) -> list[Attendance]:
+    async def get_stats_for_month(self, group_id: int, month_prefix: str) -> list[Attendance]:
         result = await self.session.execute(
             select(Attendance).where(
                 Attendance.group_id == group_id,

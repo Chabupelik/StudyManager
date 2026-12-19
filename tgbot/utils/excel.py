@@ -41,9 +41,7 @@ def build_attendance_workbook(report_data: dict[str, Any]) -> io.BytesIO:
 
     grey_fill = PatternFill(start_color="E7E6E6", end_color="E7E6E6", fill_type="solid")
     red_fill = PatternFill(start_color="FFCCCC", end_color="FFCCCC", fill_type="solid")
-    yellow_fill = PatternFill(
-        start_color="FFFFCC", end_color="FFFFCC", fill_type="solid"
-    )
+    yellow_fill = PatternFill(start_color="FFFFCC", end_color="FFFFCC", fill_type="solid")
 
     ws.column_dimensions["A"].width = 3
     start_col = 2
@@ -125,17 +123,15 @@ def build_attendance_workbook(report_data: dict[str, Any]) -> io.BytesIO:
     for idx, student in enumerate(sorted_students, 1):
         sid = int(student["id"])
         ws.cell(row=row_idx, column=start_col, value=idx).border = border
-        ws.cell(
-            row=row_idx, column=start_col + 1, value=student["full_name"]
-        ).border = border
+        ws.cell(row=row_idx, column=start_col + 1, value=student["full_name"]).border = border
 
         s_nb = 0
         s_uv = 0
         student_days = data.get(sid, {})
         for d in range(1, last_day + 1):
-            cell = ws.cell(row=row_idx, column=start_col + 1 + d)
-            cell.border = border
-            cell.alignment = center_align
+            day_cell = ws.cell(row=row_idx, column=start_col + 1 + d)
+            day_cell.border = border
+            day_cell.alignment = center_align
             if d in student_days:
                 statuses = student_days[d]
                 hours = len(statuses) * 2
@@ -145,10 +141,10 @@ def build_attendance_workbook(report_data: dict[str, Any]) -> io.BytesIO:
                         s_nb += 2
                     elif st == 2:
                         s_uv += 2
-                cell.value = hours
-                cell.fill = red_fill if 1 in statuses else yellow_fill
+                day_cell.value = hours
+                day_cell.fill = red_fill if 1 in statuses else yellow_fill
             elif d in grey_days:
-                cell.fill = grey_fill
+                day_cell.fill = grey_fill
 
         grand_total_nb += s_nb
         grand_total_uv += s_uv
@@ -171,9 +167,7 @@ def build_attendance_workbook(report_data: dict[str, Any]) -> io.BytesIO:
         cell.font = bold_font
         cell.border = border
 
-    ws.cell(
-        row=row_idx, column=tot_col, value=grand_total_nb + grand_total_uv
-    ).font = bold_font
+    ws.cell(row=row_idx, column=tot_col, value=grand_total_nb + grand_total_uv).font = bold_font
     ws.cell(row=row_idx, column=tot_col).border = border
     ws.cell(row=row_idx, column=tot_col + 1, value=grand_total_uv).font = bold_font
     ws.cell(row=row_idx, column=tot_col + 1).border = border

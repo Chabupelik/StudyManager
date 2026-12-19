@@ -77,9 +77,7 @@ async def get_bridge_links_for_clear(
     tg_chat_id: int,
     service: InternalSrv,
 ) -> BridgeLinksListResponse:
-    return await service.get_bridge_links_for_clear(
-        from_tg_msg_id, tg_user_id, tg_chat_id
-    )
+    return await service.get_bridge_links_for_clear(from_tg_msg_id, tg_user_id, tg_chat_id)
 
 
 @router.get("/bridge/by-tg/{tg_msg_id}", response_model=BridgeLinkItem)

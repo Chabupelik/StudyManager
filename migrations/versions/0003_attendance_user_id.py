@@ -62,9 +62,7 @@ def upgrade() -> None:
     )
 
     # 4. Index (idempotent)
-    op.execute(
-        "CREATE INDEX IF NOT EXISTS ix_attendance_user_id ON attendance(user_id)"
-    )
+    op.execute("CREATE INDEX IF NOT EXISTS ix_attendance_user_id ON attendance(user_id)")
 
 
 def downgrade() -> None:

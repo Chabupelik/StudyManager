@@ -8,6 +8,14 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from aiogram import Bot, types
 from aiogram.filters import CommandObject
+from aiogram.types import (
+    BotCommandScopeAllChatAdministrators,
+    BotCommandScopeAllGroupChats,
+    BotCommandScopeAllPrivateChats,
+    BotCommandScopeChat,
+    BotCommandScopeChatMember,
+    BotCommandScopeDefault,
+)
 from openpyxl import load_workbook
 
 from tgbot.core.config import BotSettings
@@ -19,6 +27,12 @@ from tgbot.routers.callbacks import web_undo_callback
 from tgbot.routers.common import help_command, start_command
 from tgbot.services.admin_service import AdminService
 from tgbot.services.bridge_service import BridgeService
+from tgbot.services.commands_service import (
+    ADMIN_GROUP_COMMANDS,
+    ADMIN_PRIVATE_COMMANDS,
+    USER_PRIVATE_COMMANDS,
+    BotCommandsService,
+)
 from tgbot.services.context_service import BotContextService
 from tgbot.services.duty_undo_service import DutyUndoService
 from tgbot.services.report_service import ReportService, build_attendance_workbook
@@ -144,9 +158,7 @@ class FakeVkApiRepo:
         self.sent_messages: list[tuple[str, int, str]] = []
         self.edited_messages: list[tuple[int, int, str, str]] = []
         self.next_vk_msg_id = 9001
-        self.users_info = [
-            {"id": 501, "first_name": "Petr", "last_name": "Petrov & Co"}
-        ]
+        self.users_info = [{"id": 501, "first_name": "Petr", "last_name": "Petrov & Co"}]
         self.messages_by_id: dict[int, dict] = {}
         self.messages_by_conv_id: dict[tuple[int, int], dict] = {}
         self.attachments_str = "photo1_2"
@@ -166,9 +178,7 @@ class FakeVkApiRepo:
     async def fetch_user_name(self, user_id: int) -> str:
         return f"VK User {user_id}"
 
-    async def send_message(
-        self, text: str, peer_id: int, attachment: str = ""
-    ) -> int | None:
+    async def send_message(self, text: str, peer_id: int, attachment: str = "") -> int | None:
         self.sent_messages.append((text, peer_id, attachment))
         self.next_vk_msg_id += 1
         return self.next_vk_msg_id
@@ -182,24 +192,16 @@ class FakeVkApiRepo:
     async def get_message_by_id(self, vk_msg_id: int) -> dict | None:
         return self.messages_by_id.get(vk_msg_id)
 
-    async def get_message_by_conversation_id(
-        self, peer_id: int, conv_msg_id: int
-    ) -> dict | None:
+    async def get_message_by_conversation_id(self, peer_id: int, conv_msg_id: int) -> dict | None:
         return self.messages_by_conv_id.get((peer_id, conv_msg_id))
 
-    async def get_attachments_str(
-        self, vk_msg_id: int, peer_id: int | None = None
-    ) -> str:
+    async def get_attachments_str(self, vk_msg_id: int, peer_id: int | None = None) -> str:
         return self.attachments_str
 
-    async def upload_photo(
-        self, photo_bytes: bytes, peer_id: int, retry_count: int = 3
-    ) -> str:
+    async def upload_photo(self, photo_bytes: bytes, peer_id: int, retry_count: int = 3) -> str:
         return self.upload_photo_result
 
-    async def upload_document(
-        self, file_bytes: bytes, filename: str, peer_id: int
-    ) -> str:
+    async def upload_document(self, file_bytes: bytes, filename: str, peer_id: int) -> str:
         return self.upload_doc_result
 
     async def upload_voice(self, voice_bytes: bytes, peer_id: int) -> str:
@@ -229,9 +231,7 @@ class BotArchitectureAndLogicTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.context.get_vk_peer_id(-100111), 2000000001)
         self.assertEqual(self.context.get_tg_chat_id(2000000002), -100222)
         self.assertEqual(self.context.get_group_id_by_tg_chat(-100222), 2)
-        self.assertEqual(
-            self.context.get_tg_display_name(101, "Fallback"), "Иван Иванов"
-        )
+        self.assertEqual(self.context.get_tg_display_name(101, "Fallback"), "Иван Иванов")
         self.assertEqual(self.context.get_tg_display_name(777, "Fallback"), "Fallback")
         self.assertEqual(self.context.get_vk_display_name(501), "Петр Петров")
         self.assertTrue(self.context.is_any_admin(999))
@@ -305,12 +305,26 @@ class BotArchitectureAndLogicTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ws.cell(row=5, column=5).value, 2)
 
     async def test_admin_service_vk_names_and_clear_media(self) -> None:
-        admin = AdminService(self.backend_api, self.vk_api)
+        await self.context.refresh()
+        admin = AdminService(self.backend_api, self.vk_api, self.context)
 
-        help_res = admin.help_reply()
-        self.assertTrue(help_res.disable_notification)
-        self.assertTrue(help_res.auto_delete_trigger)
-        self.assertTrue(help_res.auto_delete_sent)
+        user_help = admin.help_reply(888, 888)
+        self.assertIn("/start", user_help.answer or "")
+        self.assertIn("/help", user_help.answer or "")
+        self.assertNotIn("/vk_names", user_help.answer or "")
+        self.assertNotIn("/clear_media", user_help.answer or "")
+        self.assertFalse(user_help.auto_delete_sent)
+
+        admin_group_help = admin.help_reply(202, -100222)
+        self.assertIn("/vk_names", admin_group_help.answer or "")
+        self.assertIn("/clear_media", admin_group_help.answer or "")
+        self.assertTrue(admin_group_help.disable_notification)
+        self.assertTrue(admin_group_help.auto_delete_trigger)
+        self.assertTrue(admin_group_help.auto_delete_sent)
+
+        foreign_admin_help = admin.help_reply(101, -100222)
+        self.assertNotIn("/vk_names", foreign_admin_help.answer or "")
+        self.assertNotIn("/clear_media", foreign_admin_help.answer or "")
 
         res_ok = await admin.check_vk_names(202, -100222)
         self.assertIn("Алексеев &lt;А&gt;", res_ok.answer or "")
@@ -354,9 +368,7 @@ class BotArchitectureAndLogicTests(unittest.IsolatedAsyncioTestCase):
         await self.context.refresh()
         svc = DutyUndoService(self.backend_api, self.vk_api, self.context)
 
-        ok_reply = await svc.undo(
-            "web_undo:abc123", 202, -100222, "🔔 <b>Назначены</b>"
-        )
+        ok_reply = await svc.undo("web_undo:abc123", 202, -100222, "🔔 <b>Назначены</b>")
         self.assertEqual(ok_reply.alert, "Изменения отменены")
         self.assertTrue(ok_reply.clear_reply_markup)
         self.assertIn("ОТМЕНЕНО", ok_reply.edit or "")
@@ -459,9 +471,7 @@ class BotArchitectureAndLogicTests(unittest.IsolatedAsyncioTestCase):
         }
         await bridge.handle_vk_update(update_g1, bot)
         await bridge.handle_vk_update(update_g1, bot)  # duplicate ignored
-        await bridge.handle_vk_update(
-            update_g2, bot
-        )  # different peer must NOT collide!
+        await bridge.handle_vk_update(update_g2, bot)  # different peer must NOT collide!
         await asyncio.sleep(0.05)
 
         self.assertEqual(bot.send_message.await_count, 2)
@@ -518,7 +528,7 @@ class BotArchitectureAndLogicTests(unittest.IsolatedAsyncioTestCase):
         # Test ResponseMiddleware executing 1-line routers
         mw = ResponseMiddleware()
         report_svc = ReportService(self.backend_api)
-        admin_svc = AdminService(self.backend_api, self.vk_api)
+        admin_svc = AdminService(self.backend_api, self.vk_api, self.context)
         undo_svc = DutyUndoService(self.backend_api, self.vk_api, self.context)
 
         sent_msg = SimpleNamespace(message_id=44)
@@ -579,6 +589,62 @@ class BotArchitectureAndLogicTests(unittest.IsolatedAsyncioTestCase):
             [r.name for r in dp.sub_routers],
             ["common_commands", "admin_commands", "callbacks", "chat_bridge"],
         )
+
+    async def test_bot_commands_service_sync_and_diff(self) -> None:
+        await self.context.refresh()
+        svc = BotCommandsService(self.context)
+        bot = MagicMock(spec=Bot)
+
+        async def fail_for_101(commands, scope=None, **kwargs):
+            if isinstance(scope, BotCommandScopeChat) and scope.chat_id == 101:
+                raise RuntimeError("chat not found")
+
+        bot.set_my_commands = AsyncMock(side_effect=fail_for_101)
+        bot.delete_my_commands = AsyncMock()
+
+        await svc.sync(bot)
+
+        set_calls = [
+            (call.args[0], call.kwargs["scope"]) for call in bot.set_my_commands.await_args_list
+        ]
+        del_scopes = [call.kwargs["scope"] for call in bot.delete_my_commands.await_args_list]
+
+        self.assertIn((USER_PRIVATE_COMMANDS, BotCommandScopeDefault()), set_calls)
+        self.assertIn((USER_PRIVATE_COMMANDS, BotCommandScopeAllPrivateChats()), set_calls)
+        self.assertIn(([], BotCommandScopeAllGroupChats()), set_calls)
+        self.assertEqual(del_scopes, [BotCommandScopeAllChatAdministrators()])
+
+        for admin_id in (101, 202, 999):
+            self.assertIn(
+                (ADMIN_PRIVATE_COMMANDS, BotCommandScopeChat(chat_id=admin_id)), set_calls
+            )
+
+        for chat_id, admin_id in ((-100111, 101), (-100111, 999), (-100222, 202), (-100222, 999)):
+            self.assertIn(
+                (
+                    ADMIN_GROUP_COMMANDS,
+                    BotCommandScopeChatMember(chat_id=chat_id, user_id=admin_id),
+                ),
+                set_calls,
+            )
+
+        # Second sync with unchanged context makes 0 additional API calls
+        bot.set_my_commands.reset_mock()
+        bot.delete_my_commands.reset_mock()
+        await svc.sync(bot)
+        bot.set_my_commands.assert_not_awaited()
+        bot.delete_my_commands.assert_not_awaited()
+
+        # Revoke admin 202 from group 2 and refresh
+        self.backend_api.context_data["group_admin_tg_ids"] = {"1": [101], "2": []}
+        await self.context.refresh()
+        await svc.sync(bot)
+
+        bot.set_my_commands.assert_not_awaited()
+        revoked_scopes = [call.kwargs["scope"] for call in bot.delete_my_commands.await_args_list]
+        self.assertIn(BotCommandScopeChat(chat_id=202), revoked_scopes)
+        self.assertIn(BotCommandScopeChatMember(chat_id=-100222, user_id=202), revoked_scopes)
+        self.assertEqual(len(revoked_scopes), 2)
 
 
 if __name__ == "__main__":

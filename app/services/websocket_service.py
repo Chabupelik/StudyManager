@@ -134,13 +134,9 @@ class WebSocketService:
 
             try:
                 if validate_tg_init_data(auth_data):
-                    auth_user = await auth_service.authenticate(
-                        x_tg_data=auth_data, x_vk_sign=None
-                    )
+                    auth_user = await auth_service.authenticate(x_tg_data=auth_data, x_vk_sign=None)
                 else:
-                    auth_user = await auth_service.authenticate(
-                        x_tg_data=None, x_vk_sign=auth_data
-                    )
+                    auth_user = await auth_service.authenticate(x_tg_data=None, x_vk_sign=auth_data)
             except HTTPException:
                 await self._log_and_broadcast(
                     audit_repo,

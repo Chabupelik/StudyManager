@@ -19,7 +19,7 @@ from app.repositories.duty_repo import DutyRepository
 from app.repositories.group_repo import GroupRepository
 from app.repositories.override_repo import OverrideRepository
 from app.repositories.user_repo import UserRepository
-from app.schemas.duty import DutiesResponse, DutyAssignRequest
+from app.schemas.duty import DutiesResponse, DutyAssignRequest, DutyStudentRow
 from app.services.schedule_service import (
     MSK,
     compute_active_times,
@@ -34,11 +34,11 @@ logger = logging.getLogger("studymanager_api")
 def _parse_date(date: str) -> datetime:
     try:
         return datetime.strptime(date, "%Y-%m-%d")
-    except ValueError:
+    except ValueError as err:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Invalid date format: {date!r}. Expected YYYY-MM-DD.",
-        )
+        ) from err
 
 
 class DutyService:
@@ -75,9 +75,9 @@ class DutyService:
         for t in sorted_times:
             try:
                 start_h, start_m = map(int, t.split(":"))
-                end_t = (
-                    datetime(1, 1, 1, start_h, start_m) + timedelta(minutes=90)
-                ).strftime("%H:%M")
+                end_t = (datetime(1, 1, 1, start_h, start_m) + timedelta(minutes=90)).strftime(
+                    "%H:%M"
+                )
                 if t <= current_time_str < end_t:
                     return t
             except ValueError:
@@ -106,9 +106,7 @@ class DutyService:
             return DutiesResponse(duties=[])
 
         if group_id is None:
-            group_id = (
-                int(next(iter(user.groups_roles.keys()))) if user.groups_roles else 1
-            )
+            group_id = int(next(iter(user.groups_roles.keys()))) if user.groups_roles else 1
 
         self._check_group_access(group_id, user)
 
@@ -122,10 +120,8 @@ class DutyService:
 
         absent_ids: set[int] = set()
         if target_time:
-            for r in await self.att_repo.get_for_lesson(
-                group_id, date_str, target_time
-            ):
-                if r.status > 0:
+            for r in await self.att_repo.get_for_lesson(group_id, date_str, target_time):
+                if r.status > 0 and r.user_id is not None:
                     absent_ids.add(r.user_id)
 
         users = await self.user_repo.get_group_students(
@@ -134,18 +130,18 @@ class DutyService:
             exclude_attendance_exempt=True,
         )
 
-        result = [
-            {
-                "id": u.id,
-                "name": u.full_name,
-                "tg_id": u.tg_user_id or 0,
-                "date": duties_map.get(u.id),
-                "is_absent_now": u.id in absent_ids,
-            }
+        result: list[DutyStudentRow] = [
+            DutyStudentRow(
+                id=u.id,
+                name=u.full_name,
+                tg_id=u.tg_user_id or 0,
+                date=duties_map.get(u.id),
+                is_absent_now=u.id in absent_ids,
+            )
             for u in users
         ]
 
-        result.sort(key=lambda x: (x["date"] is not None, x["date"] or ""))
+        result.sort(key=lambda x: (x.date is not None, x.date or ""))
         return DutiesResponse(duties=result)
 
     async def assign_duties(
@@ -230,9 +226,7 @@ class DutyService:
             tg_text += f"✅ <b>{html.escape(name)}</b>\n"
 
         if user.platform == "telegram":
-            author_str = (
-                f'<a href="tg://user?id={user.id}">{html.escape(admin_name)}</a>'
-            )
+            author_str = f'<a href="tg://user?id={user.id}">{html.escape(admin_name)}</a>'
         else:
             author_str = f"<b>{html.escape(admin_name)}</b>"
 
@@ -251,9 +245,7 @@ class DutyService:
 
         group_obj = await self.group_repo.get_by_id(data.group_id)
         tg_chat_id = (
-            group_obj.tg_chat_id
-            if group_obj and group_obj.tg_chat_id
-            else self.settings.group_id
+            group_obj.tg_chat_id if group_obj and group_obj.tg_chat_id else self.settings.group_id
         )
         vk_peer_id = (
             group_obj.vk_peer_id
@@ -261,9 +253,7 @@ class DutyService:
             else self.settings.vk_chat_peer_id
         )
 
-        background_tasks.add_task(
-            telegram.send_message, tg_chat_id, tg_text, "HTML", keyboard
-        )
+        background_tasks.add_task(telegram.send_message, tg_chat_id, tg_text, "HTML", keyboard)
         background_tasks.add_task(vk.send_message, tg_text, vk_peer_id)
 
         return {"status": "ok"}

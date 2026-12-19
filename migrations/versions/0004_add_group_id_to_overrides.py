@@ -17,14 +17,10 @@ depends_on: str | None = None
 
 def upgrade() -> None:
     # 1. Add column (idempotent)
-    op.execute(
-        "ALTER TABLE overrides ADD COLUMN IF NOT EXISTS group_id INTEGER DEFAULT 1 NOT NULL"
-    )
+    op.execute("ALTER TABLE overrides ADD COLUMN IF NOT EXISTS group_id INTEGER DEFAULT 1 NOT NULL")
 
     # 2. Index (idempotent)
-    op.execute(
-        "CREATE INDEX IF NOT EXISTS ix_overrides_group_id ON overrides(group_id)"
-    )
+    op.execute("CREATE INDEX IF NOT EXISTS ix_overrides_group_id ON overrides(group_id)")
 
     # 3. Foreign key (idempotent)
     op.execute(
@@ -58,9 +54,7 @@ def upgrade() -> None:
         END $$;
         """
     )
-    op.create_unique_constraint(
-        "uq_override", "overrides", ["date", "time", "group_id"]
-    )
+    op.create_unique_constraint("uq_override", "overrides", ["date", "time", "group_id"])
 
 
 def downgrade() -> None:

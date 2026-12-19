@@ -10,9 +10,7 @@ router = Router(name="admin_commands")
 
 
 @router.message(Command("vk_names"))
-async def vk_names_command(
-    message: types.Message, admin_service: AdminService
-) -> BotReply:
+async def vk_names_command(message: types.Message, admin_service: AdminService) -> BotReply:
     return await admin_service.check_vk_names(
         message.from_user.id if message.from_user else 0, message.chat.id
     )

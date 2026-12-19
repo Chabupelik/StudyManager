@@ -12,9 +12,7 @@ def upgrade() -> None:
     op.execute(
         "ALTER TABLE lessons ADD COLUMN IF NOT EXISTS is_homeroom SMALLINT NOT NULL DEFAULT 0"
     )
-    op.execute(
-        "ALTER TABLE lessons ADD COLUMN IF NOT EXISTS is_hidden SMALLINT NOT NULL DEFAULT 0"
-    )
+    op.execute("ALTER TABLE lessons ADD COLUMN IF NOT EXISTS is_hidden SMALLINT NOT NULL DEFAULT 0")
 
 
 def downgrade() -> None:

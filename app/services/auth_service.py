@@ -49,17 +49,13 @@ class AuthService:
 
             auth_date = user_dict.get("auth_date")
             if not auth_date:
-                raise HTTPException(
-                    status_code=401, detail="Missing auth_date in Telegram data"
-                )
+                raise HTTPException(status_code=401, detail="Missing auth_date in Telegram data")
 
             try:
                 if time.time() - int(auth_date) > _AUTH_DATE_MAX_AGE:
-                    raise HTTPException(
-                        status_code=401, detail="Telegram initData expired"
-                    )
-            except (ValueError, TypeError):
-                raise HTTPException(status_code=401, detail="Invalid auth_date format")
+                    raise HTTPException(status_code=401, detail="Telegram initData expired")
+            except (ValueError, TypeError) as err:
+                raise HTTPException(status_code=401, detail="Invalid auth_date format") from err
 
             user_id = int(user_dict["id"])
             first_name = user_dict.get("first_name", "")
@@ -86,9 +82,7 @@ class AuthService:
             full_name = user_obj.full_name
             name_parts = user_obj.full_name.strip().split()
             first_name = (
-                name_parts[1]
-                if len(name_parts) > 1
-                else (name_parts[0] if name_parts else "")
+                name_parts[1] if len(name_parts) > 1 else (name_parts[0] if name_parts else "")
             )
             username = None
             platform = "vk"

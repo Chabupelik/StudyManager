@@ -49,9 +49,7 @@ class MessageBridgeRepository(BaseRepository[MessageBridge]):
         )
         return result.scalar_one_or_none()
 
-    async def get_links_from(
-        self, start_tg_msg_id: int, limit: int = 500
-    ) -> list[MessageBridge]:
+    async def get_links_from(self, start_tg_msg_id: int, limit: int = 500) -> list[MessageBridge]:
         result = await self.session.execute(
             select(MessageBridge)
             .where(MessageBridge.tg_msg_id >= start_tg_msg_id)

@@ -24,8 +24,7 @@ class ReportService:
 
         return BotReply(
             answer=(
-                "👋 <b>Привет!</b> Я бот StudyManager.\n"
-                "Нажми /help чтобы узнать доступные команды."
+                "👋 <b>Привет!</b> Я бот StudyManager.\nНажми /help чтобы узнать доступные команды."
             )
         )
 
@@ -56,9 +55,7 @@ class ReportService:
         if status_code == 404:
             return BotReply(answer="❌ Группа не найдена.")
         if status_code != 200 or not isinstance(data, dict):
-            return BotReply(
-                answer=f"⚠️ Не удалось создать отчет (ошибка {status_code})."
-            )
+            return BotReply(answer=f"⚠️ Не удалось создать отчет (ошибка {status_code}).")
 
         excel_stream = build_attendance_workbook(data)
         group_name = str(data.get("group_name") or "")

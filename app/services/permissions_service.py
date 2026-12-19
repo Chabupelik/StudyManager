@@ -80,11 +80,11 @@ async def get_user_permissions(
     try:
         cached = await redis.get(key)
         if cached is not None:
-            return json.loads(cached)
+            data = json.loads(cached)
+            if isinstance(data, dict):
+                return data
     except Exception as e:
-        logger.warning(
-            "Redis initial get failed for %s:%s: %s", platform, identifier, e
-        )
+        logger.warning("Redis initial get failed for %s:%s: %s", platform, identifier, e)
 
     lock_key = _lock_key(identifier, platform)
     try:
@@ -97,18 +97,18 @@ async def get_user_permissions(
             cached = await redis.get(key)
 
             if cached is not None:
-                return json.loads(cached)
+                data = json.loads(cached)
+                if isinstance(data, dict):
+                    return data
 
-            permissions = await _fetch_permissions_from_db(
-                identifier, session, platform
+            permissions = await _fetch_permissions_from_db(identifier, session, platform)
+            ttl = _PERM_TTL_BASE + random.randint(  # noqa: S311
+                -_PERM_TTL_JITTER, _PERM_TTL_JITTER
             )
-            ttl = _PERM_TTL_BASE + random.randint(-_PERM_TTL_JITTER, _PERM_TTL_JITTER)
             try:
                 await redis.set(key, json.dumps(permissions), ex=ttl)
             except Exception as e:
-                logger.warning(
-                    "Redis set failed for %s:%s: %s", platform, identifier, e
-                )
+                logger.warning("Redis set failed for %s:%s: %s", platform, identifier, e)
             return permissions
     except Exception as e:
         logger.warning(
@@ -120,7 +120,9 @@ async def get_user_permissions(
         try:
             cached = await redis.get(key)
             if cached is not None:
-                return json.loads(cached)
+                data = json.loads(cached)
+                if isinstance(data, dict):
+                    return data
         except Exception as fallback_err:
             logger.warning(
                 "Redis fallback get failed for %s:%s: %s",

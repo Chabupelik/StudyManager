@@ -38,8 +38,8 @@ class OverrideUpdateRequest(BaseModel):
     def validate_time(cls, v: str) -> str:
         try:
             return datetime.strptime(v, "%H:%M").strftime("%H:%M")
-        except ValueError:
-            raise ValueError("Time must be in HH:MM format")
+        except ValueError as err:
+            raise ValueError("Time must be in HH:MM format") from err
 
     @field_validator("new_time")
     @classmethod
@@ -48,16 +48,16 @@ class OverrideUpdateRequest(BaseModel):
             return None
         try:
             return datetime.strptime(v, "%H:%M").strftime("%H:%M")
-        except ValueError:
-            raise ValueError("Time must be in HH:MM format")
+        except ValueError as err:
+            raise ValueError("Time must be in HH:MM format") from err
 
     @field_validator("date")
     @classmethod
     def validate_date(cls, v: str) -> str:
         try:
             datetime.strptime(v, "%Y-%m-%d")
-        except ValueError:
-            raise ValueError("Date must be in YYYY-MM-DD format")
+        except ValueError as err:
+            raise ValueError("Date must be in YYYY-MM-DD format") from err
         return v
 
 
@@ -98,8 +98,8 @@ class BaseLessonCreateRequest(BaseModel):
     def validate_time(cls, v: str) -> str:
         try:
             datetime.strptime(v, "%H:%M")
-        except ValueError:
-            raise ValueError("Time must be in HH:MM format")
+        except ValueError as err:
+            raise ValueError("Time must be in HH:MM format") from err
         return v
 
     @field_validator("valid_from", "valid_until")
@@ -109,8 +109,8 @@ class BaseLessonCreateRequest(BaseModel):
             return None
         try:
             datetime.strptime(v, "%Y-%m-%d")
-        except ValueError:
-            raise ValueError("Date must be in YYYY-MM-DD format")
+        except ValueError as err:
+            raise ValueError("Date must be in YYYY-MM-DD format") from err
         return v
 
     @model_validator(mode="after")
@@ -150,8 +150,8 @@ class BaseLessonUpdateRequest(BaseModel):
             return None
         try:
             datetime.strptime(v, "%H:%M")
-        except ValueError:
-            raise ValueError("Time must be in HH:MM format")
+        except ValueError as err:
+            raise ValueError("Time must be in HH:MM format") from err
         return v
 
     @field_validator("valid_from", "valid_until")
@@ -161,8 +161,8 @@ class BaseLessonUpdateRequest(BaseModel):
             return None
         try:
             datetime.strptime(v, "%Y-%m-%d")
-        except ValueError:
-            raise ValueError("Date must be in YYYY-MM-DD format")
+        except ValueError as err:
+            raise ValueError("Date must be in YYYY-MM-DD format") from err
         return v
 
     @model_validator(mode="after")

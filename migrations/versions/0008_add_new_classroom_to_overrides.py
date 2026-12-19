@@ -9,9 +9,7 @@ depends_on: str | None = None
 
 
 def upgrade() -> None:
-    op.execute(
-        "ALTER TABLE overrides ADD COLUMN IF NOT EXISTS new_classroom VARCHAR(50)"
-    )
+    op.execute("ALTER TABLE overrides ADD COLUMN IF NOT EXISTS new_classroom VARCHAR(50)")
 
 
 def downgrade() -> None:

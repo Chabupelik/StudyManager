@@ -40,9 +40,7 @@ class AuthUser:
             return self.groups_roles.get(str(group_id)) in _ADMIN_ROLES
         return any(role in _ADMIN_ROLES for role in self.groups_roles.values())
 
-    def has_group_role(
-        self, group_id: int | str, allowed_roles: set[str] | list[str]
-    ) -> bool:
+    def has_group_role(self, group_id: int | str, allowed_roles: set[str] | list[str]) -> bool:
         if self.is_superadmin:
             return True
         return self.groups_roles.get(str(group_id)) in allowed_roles

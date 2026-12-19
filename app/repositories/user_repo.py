@@ -15,9 +15,7 @@ class UserRepository(BaseRepository[User]):
         return list(result.scalars().all())
 
     async def get_by_tg_id(self, tg_user_id: int) -> User | None:
-        result = await self.session.execute(
-            select(User).where(User.tg_user_id == tg_user_id)
-        )
+        result = await self.session.execute(select(User).where(User.tg_user_id == tg_user_id))
         return result.scalar_one_or_none()
 
     async def get_by_ids(self, user_ids: list[int]) -> list[User]:
@@ -27,9 +25,7 @@ class UserRepository(BaseRepository[User]):
         return list(result.scalars().all())
 
     async def get_by_vk_id(self, vk_user_id: int) -> User | None:
-        result = await self.session.execute(
-            select(User).where(User.vk_user_id == vk_user_id)
-        )
+        result = await self.session.execute(select(User).where(User.vk_user_id == vk_user_id))
         return result.scalar_one_or_none()
 
     async def get_by_external_id(
@@ -45,9 +41,7 @@ class UserRepository(BaseRepository[User]):
             return await self.get_by_vk_id(vk_user_id)
         return None
 
-    async def get_by_tg_id_excluding(
-        self, tg_user_id: int, exclude_user_id: int
-    ) -> User | None:
+    async def get_by_tg_id_excluding(self, tg_user_id: int, exclude_user_id: int) -> User | None:
         result = await self.session.execute(
             select(User).where(
                 User.tg_user_id == tg_user_id,
@@ -56,9 +50,7 @@ class UserRepository(BaseRepository[User]):
         )
         return result.scalar_one_or_none()
 
-    async def get_by_vk_id_excluding(
-        self, vk_user_id: int, exclude_user_id: int
-    ) -> User | None:
+    async def get_by_vk_id_excluding(self, vk_user_id: int, exclude_user_id: int) -> User | None:
         result = await self.session.execute(
             select(User).where(
                 User.vk_user_id == vk_user_id,
@@ -109,9 +101,7 @@ class UserRepository(BaseRepository[User]):
             .join(GroupMember, GroupMember.user_id == User.id)
             .where(
                 GroupMember.group_id == group_id,
-                GroupMember.role.in_(
-                    [MemberRole.student, MemberRole.headman, MemberRole.deputy]
-                ),
+                GroupMember.role.in_([MemberRole.student, MemberRole.headman, MemberRole.deputy]),
             )
             .order_by(User.full_name)
         )
@@ -122,17 +112,13 @@ class UserRepository(BaseRepository[User]):
         result = await self.session.execute(stmt)
         return list(result.scalars().all())
 
-    async def get_group_students_with_exempt_flag(
-        self, group_id: int
-    ) -> list[tuple[User, bool]]:
+    async def get_group_students_with_exempt_flag(self, group_id: int) -> list[tuple[User, bool]]:
         stmt = (
             select(User, GroupMember.is_attendance_exempt)
             .join(GroupMember, GroupMember.user_id == User.id)
             .where(
                 GroupMember.group_id == group_id,
-                GroupMember.role.in_(
-                    [MemberRole.student, MemberRole.headman, MemberRole.deputy]
-                ),
+                GroupMember.role.in_([MemberRole.student, MemberRole.headman, MemberRole.deputy]),
             )
             .order_by(User.full_name)
         )

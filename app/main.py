@@ -94,11 +94,7 @@ async def log_requests_middleware(request: Request, call_next):
 
     process_time_ms = (time.time() - start_time) * 1000
     client_ip = get_client_ip(request)
-    url_path = (
-        f"{request.url.path}?{request.url.query}"
-        if request.url.query
-        else request.url.path
-    )
+    url_path = f"{request.url.path}?{request.url.query}" if request.url.query else request.url.path
 
     logger.info(
         '%s - "%s %s" %s (%.2fms)',
@@ -124,9 +120,7 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException):
 async def validation_exception_handler(
     request: Request, exc: RequestValidationError | ValidationError
 ):
-    errors = [
-        f"[{' -> '.join(str(x) for x in e['loc'])}]: {e['msg']}" for e in exc.errors()
-    ]
+    errors = [f"[{' -> '.join(str(x) for x in e['loc'])}]: {e['msg']}" for e in exc.errors()]
     return JSONResponse(
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
         content=ResponseError(

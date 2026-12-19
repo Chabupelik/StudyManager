@@ -21,4 +21,7 @@ async def start_command(
 
 @router.message(Command("help"))
 async def help_command(message: types.Message, admin_service: AdminService) -> BotReply:
-    return admin_service.help_reply()
+    return admin_service.help_reply(
+        message.from_user.id if message.from_user else 0,
+        message.chat.id,
+    )

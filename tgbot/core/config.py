@@ -39,7 +39,5 @@ def get_settings() -> BotSettings:
         vk_token=os.getenv("VK_TOKEN", "").strip(),
         vk_group_id=_parse_int(os.getenv("VK_GROUP_ID"), 0),
         vk_api_version=os.getenv("VK_API_VERSION", "5.199").strip() or "5.199",
-        context_refresh_interval=max(
-            5, _parse_int(os.getenv("BOT_CONTEXT_REFRESH_SECONDS"), 60)
-        ),
+        context_refresh_interval=max(5, _parse_int(os.getenv("BOT_CONTEXT_REFRESH_SECONDS"), 60)),
     )

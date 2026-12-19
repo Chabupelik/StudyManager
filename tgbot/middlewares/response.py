@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -52,12 +53,10 @@ class ResponseMiddleware(BaseMiddleware):
     @staticmethod
     async def _handle_message_reply(message: types.Message, reply: BotReply) -> None:
         if reply.chat_action and message.bot is not None:
-            try:
+            with contextlib.suppress(Exception):
                 await message.bot.send_chat_action(
                     chat_id=message.chat.id, action=reply.chat_action
                 )
-            except Exception:
-                pass
 
         kwargs: dict[str, Any] = {}
         if reply.reply_markup is not None:
@@ -87,10 +86,8 @@ class ResponseMiddleware(BaseMiddleware):
     @staticmethod
     async def _handle_callback_reply(call: CallbackQuery, reply: BotReply) -> None:
         if reply.alert is not None or reply.answer_callback:
-            try:
+            with contextlib.suppress(Exception):
                 await call.answer(reply.alert, show_alert=reply.show_alert)
-            except Exception:
-                pass
 
         msg = call.message
         if not isinstance(msg, types.Message):
@@ -107,10 +104,8 @@ class ResponseMiddleware(BaseMiddleware):
         if reply.edit is not None:
             await msg.edit_text(reply.edit, **kwargs)
         elif reply.clear_reply_markup:
-            try:
+            with contextlib.suppress(Exception):
                 await msg.edit_reply_markup(reply_markup=None)
-            except Exception:
-                pass
 
         if reply.answer is not None:
             answer_kwargs: dict[str, Any] = {}
@@ -125,7 +120,5 @@ class ResponseMiddleware(BaseMiddleware):
                 schedule_delete(sent, delay=reply.auto_delete_delay)
 
         if reply.delete_source:
-            try:
+            with contextlib.suppress(Exception):
                 await msg.delete()
-            except Exception:
-                pass

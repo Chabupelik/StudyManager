@@ -93,9 +93,7 @@ class InternalApiAndStatsTests(unittest.IsolatedAsyncioTestCase):
 
     def test_require_internal_network_and_quiet_logs(self) -> None:
         # Allowed: local / private Docker IP without proxy headers
-        local_req = SimpleNamespace(
-            headers={}, client=SimpleNamespace(host="172.30.0.1")
-        )
+        local_req = SimpleNamespace(headers={}, client=SimpleNamespace(host="172.30.0.1"))
         require_internal_network(local_req)  # type: ignore[arg-type]
 
         # Blocked (404): Cloudflare header, public X-Real-IP, spoofed X-Forwarded-For, public peer
@@ -152,9 +150,7 @@ class InternalApiAndStatsTests(unittest.IsolatedAsyncioTestCase):
                 group_admin_tg_ids={},
             )
         )
-        fastapi_app.dependency_overrides[get_internal_service] = lambda: (
-            fake_internal_svc
-        )
+        fastapi_app.dependency_overrides[get_internal_service] = lambda: fake_internal_svc
         try:
             with (
                 patch(
@@ -163,14 +159,10 @@ class InternalApiAndStatsTests(unittest.IsolatedAsyncioTestCase):
                 ),
                 self.assertLogs("studymanager_api", level="INFO") as ctx_logs,
             ):
-                ok_ctx = client.get(
-                    "/internal/bot/context", headers={"X-Internal-Secret": "sec"}
-                )
+                ok_ctx = client.get("/internal/bot/context", headers={"X-Internal-Secret": "sec"})
                 self.assertEqual(ok_ctx.status_code, 200)
 
-                bad_ctx = client.get(
-                    "/internal/bot/context", headers={"X-Internal-Secret": "bad"}
-                )
+                bad_ctx = client.get("/internal/bot/context", headers={"X-Internal-Secret": "bad"})
                 self.assertEqual(bad_ctx.status_code, 403)
         finally:
             fastapi_app.dependency_overrides.pop(get_internal_service, None)
@@ -270,9 +262,7 @@ class InternalApiAndStatsTests(unittest.IsolatedAsyncioTestCase):
                 "full_name": "H2",
             },
         ):
-            report = await svc.get_attendance_report(
-                2026, 12, tg_user_id=202, group_id=2
-            )
+            report = await svc.get_attendance_report(2026, 12, tg_user_id=202, group_id=2)
             self.assertEqual(report.group_id, 2)
             self.assertEqual(len(report.records), 1)
             self.assertEqual(report.records[0].user_id, 10)
@@ -296,9 +286,7 @@ class InternalApiAndStatsTests(unittest.IsolatedAsyncioTestCase):
             return_value=[SimpleNamespace(id=10, full_name="Студент А")]
         )
         group_repo = MagicMock()
-        group_repo.get_by_id = AsyncMock(
-            return_value=SimpleNamespace(id=2, vk_peer_id=2000000002)
-        )
+        group_repo.get_by_id = AsyncMock(return_value=SimpleNamespace(id=2, vk_peer_id=2000000002))
         audit_repo = MagicMock()
         audit_repo.log_action = AsyncMock(return_value=None)
 
@@ -314,18 +302,14 @@ class InternalApiAndStatsTests(unittest.IsolatedAsyncioTestCase):
         )
 
         # Student or admin of group 1 gets 403 and WebUndo is NOT deleted
-        user_group1 = AuthUser(
-            id=101, full_name="Admin 1", groups_roles={"1": "headman"}
-        )
+        user_group1 = AuthUser(id=101, full_name="Admin 1", groups_roles={"1": "headman"})
         with self.assertRaises(HTTPException) as ctx:
             await duty_svc.undo_duties("u1", user_group1)
         self.assertEqual(ctx.exception.status_code, 403)
         duty_repo.delete_undo.assert_not_awaited()
 
         # Admin of group 2 succeeds and broadcasts WS updates
-        user_group2 = AuthUser(
-            id=202, full_name="Admin 2", groups_roles={"2": "headman"}
-        )
+        user_group2 = AuthUser(id=202, full_name="Admin 2", groups_roles={"2": "headman"})
         with (
             patch(
                 "app.services.duty_service.WebSocketService.broadcast_duties",

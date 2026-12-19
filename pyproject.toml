@@ -1,17 +1,26 @@
 [tool.ruff]
-line-length = 88
+line-length = 100
 target-version = "py312"
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "UP"]
-
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "PERF", "ASYNC", "S", "RUF"]
 ignore = [
-    "E501",    # Игнорировать длину строк (Line too long)
-    "E741",    # Разрешить короткие имена переменных (l, I)
-    "B008",    # FastAPI Depends()
-    "LOG015",  # Логгер root
-    "UP046",   # Generic классы
+    "E501",
+    "E741",
+    "B008",
+    "LOG015",
+    "UP046",
+    "RUF001",
+    "RUF002",
+    "RUF003",
+    "SIM108",
+    "S101",
 ]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["S101", "S106"]
+"tgbot/tests/**/*.py" = ["S101", "S106"]
+"migrations/**/*.py" = ["ALL"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["app", "tgbot"]
@@ -20,27 +29,13 @@ known-first-party = ["app", "tgbot"]
 python_version = "3.12"
 ignore_missing_imports = true
 follow_imports = "silent"
-check_untyped_defs = false
-disallow_untyped_defs = false
-warn_return_any = false
-warn_unused_ignores = false
-disable_error_code = [
-    "import-untyped",
-    "union-attr",
-    "arg-type",
-    "prop-decorator",
-    "var-annotated",
-    "misc",
-    "operator",
-    "assignment",
-    "return-value",
-    "dict-item",
-    "index",
-    "attr-defined",
-    "call-overload",
-    "type-var",
-]
+check_untyped_defs = true
+warn_return_any = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+strict_optional = true
+disable_error_code = ["import-untyped", "call-overload", "misc"]
 
 [[tool.mypy.overrides]]
-module = ["migrations.*"]
+module = ["migrations.*", "tests.*", "tgbot.tests.*"]
 ignore_errors = true

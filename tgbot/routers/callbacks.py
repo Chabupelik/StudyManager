@@ -10,9 +10,7 @@ router = Router(name="callbacks")
 
 
 @router.callback_query(F.data.startswith("web_undo:"))
-async def web_undo_callback(
-    call: CallbackQuery, duty_undo_service: DutyUndoService
-) -> BotReply:
+async def web_undo_callback(call: CallbackQuery, duty_undo_service: DutyUndoService) -> BotReply:
     return await duty_undo_service.undo(
         call.data or "",
         call.from_user.id,

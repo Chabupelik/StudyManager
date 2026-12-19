@@ -17,6 +17,7 @@ from tgbot.repositories.vk_api import VkApiRepository
 from tgbot.routers import setup_routers
 from tgbot.services.admin_service import AdminService
 from tgbot.services.bridge_service import BridgeService
+from tgbot.services.commands_service import BotCommandsService
 from tgbot.services.context_service import BotContextService
 from tgbot.services.duty_undo_service import DutyUndoService
 from tgbot.services.report_service import ReportService
@@ -31,12 +32,8 @@ def create_container(
     vk_api: VkApiRepository | None = None,
 ) -> dict[str, Any]:
     cfg = settings or get_settings()
-    backend_repo = backend_api or BackendApiRepository(
-        cfg.backend_url, cfg.internal_secret
-    )
-    vk_repo = vk_api or VkApiRepository(
-        cfg.vk_token, cfg.vk_group_id, cfg.vk_api_version
-    )
+    backend_repo = backend_api or BackendApiRepository(cfg.backend_url, cfg.internal_secret)
+    vk_repo = vk_api or VkApiRepository(cfg.vk_token, cfg.vk_group_id, cfg.vk_api_version)
     context_service = BotContextService(backend_repo)
     bridge_service = BridgeService(
         backend_api=backend_repo,
@@ -49,8 +46,9 @@ def create_container(
         "backend_api": backend_repo,
         "vk_api": vk_repo,
         "context_service": context_service,
+        "commands_service": BotCommandsService(context_service),
         "report_service": ReportService(backend_repo),
-        "admin_service": AdminService(backend_repo, vk_repo),
+        "admin_service": AdminService(backend_repo, vk_repo, context_service),
         "duty_undo_service": DutyUndoService(backend_repo, vk_repo, context_service),
         "bridge_service": bridge_service,
         "vk_longpoll_service": VkLongPollService(vk_repo, bridge_service),
@@ -85,6 +83,7 @@ async def main() -> None:
     backend_api: BackendApiRepository = container["backend_api"]
     vk_api: VkApiRepository = container["vk_api"]
     context_service: BotContextService = container["context_service"]
+    commands_service: BotCommandsService = container["commands_service"]
     bridge_service: BridgeService = container["bridge_service"]
     vk_longpoll_service: VkLongPollService = container["vk_longpoll_service"]
 
@@ -101,7 +100,11 @@ async def main() -> None:
     try:
         logger.info("Starting StudyManager Telegram Bot...")
         await context_service.refresh_with_retry()
-        context_service.start_refresh_loop(settings.context_refresh_interval)
+        await commands_service.sync(bot)
+        context_service.start_refresh_loop(
+            settings.context_refresh_interval,
+            on_refresh=lambda: commands_service.sync(bot),
+        )
 
         await bot.delete_webhook(drop_pending_updates=True)
         vk_task = asyncio.create_task(vk_longpoll_service.start(bot))

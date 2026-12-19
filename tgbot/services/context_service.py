@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
 from tgbot.repositories.backend_api import BackendApiRepository
@@ -91,14 +92,22 @@ class BotContextService:
         logger.warning("Proceeding without initial bot context from backend.")
         return False
 
-    def start_refresh_loop(self, interval_seconds: int = 15) -> None:
+    def start_refresh_loop(
+        self,
+        interval_seconds: int = 15,
+        on_refresh: Callable[[], Awaitable[None]] | None = None,
+    ) -> None:
         if self._refresh_task is not None and not self._refresh_task.done():
             return
 
         async def _loop() -> None:
             while True:
                 await asyncio.sleep(interval_seconds)
-                await self.refresh()
+                if await self.refresh() and on_refresh is not None:
+                    try:
+                        await on_refresh()
+                    except Exception as exc:
+                        logger.warning("Error in context on_refresh callback: %s", exc)
 
         self._refresh_task = asyncio.create_task(_loop())
 
@@ -127,6 +136,26 @@ class BotContextService:
     def is_any_admin(self, tg_user_id: int) -> bool:
         if tg_user_id in self._snapshot.superadmin_tg_ids:
             return True
-        return any(
-            tg_user_id in uids for uids in self._snapshot.group_admin_tg_ids.values()
+        return any(tg_user_id in uids for uids in self._snapshot.group_admin_tg_ids.values())
+
+    def get_all_admin_tg_ids(self) -> set[int]:
+        admins = set(self._snapshot.superadmin_tg_ids)
+        for uids in self._snapshot.group_admin_tg_ids.values():
+            admins.update(uids)
+        return admins
+
+    def get_tg_group_chats(self) -> dict[int, int]:
+        return dict(self._snapshot.tg_chat_to_group_id)
+
+    def get_chat_admin_tg_ids(self, tg_chat_id: int) -> set[int]:
+        group_id = self._snapshot.tg_chat_to_group_id.get(tg_chat_id)
+        if group_id is None:
+            return set()
+        return set(self._snapshot.superadmin_tg_ids) | self._snapshot.group_admin_tg_ids.get(
+            group_id, set()
         )
+
+    def is_chat_admin(self, tg_user_id: int, tg_chat_id: int | None) -> bool:
+        if tg_chat_id is not None and tg_chat_id in self._snapshot.tg_chat_to_group_id:
+            return tg_user_id in self.get_chat_admin_tg_ids(tg_chat_id)
+        return self.is_any_admin(tg_user_id)

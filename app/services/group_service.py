@@ -63,17 +63,11 @@ class GroupService:
         if not user:
             return
         if user.tg_user_id:
-            await invalidate_user_permissions(
-                user.tg_user_id, self.redis, platform="telegram"
-            )
+            await invalidate_user_permissions(user.tg_user_id, self.redis, platform="telegram")
         if user.vk_user_id:
-            await invalidate_user_permissions(
-                user.vk_user_id, self.redis, platform="vk"
-            )
+            await invalidate_user_permissions(user.vk_user_id, self.redis, platform="vk")
 
-    async def create_group(
-        self, body: GroupCreateRequest, current_user: AuthUser
-    ) -> GroupResponse:
+    async def create_group(self, body: GroupCreateRequest, current_user: AuthUser) -> GroupResponse:
         if not current_user.is_superadmin:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -168,9 +162,7 @@ class GroupService:
         if current_user.is_superadmin:
             groups = await self.group_repo.get_all_ordered_by_name()
         else:
-            group_ids = [
-                int(gid) for gid in (current_user.groups_roles or {}) if gid.isdigit()
-            ]
+            group_ids = [int(gid) for gid in (current_user.groups_roles or {}) if gid.isdigit()]
             if not group_ids:
                 return []
             groups = await self.group_repo.get_by_ids_ordered_by_name(group_ids)
@@ -185,9 +177,7 @@ class GroupService:
             for g in groups
         ]
 
-    async def list_members(
-        self, group_id: int, current_user: AuthUser
-    ) -> list[MemberResponse]:
+    async def list_members(self, group_id: int, current_user: AuthUser) -> list[MemberResponse]:
         self._check_can_view_group(group_id, current_user)
         rows = await self.member_repo.get_members_with_users(group_id)
         return [
@@ -282,9 +272,7 @@ class GroupService:
             )
 
         if body.tg_user_id is not None:
-            conflict = await self.user_repo.get_by_tg_id_excluding(
-                body.tg_user_id, user_id
-            )
+            conflict = await self.user_repo.get_by_tg_id_excluding(body.tg_user_id, user_id)
             if conflict:
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
@@ -292,9 +280,7 @@ class GroupService:
                 )
 
         if body.vk_user_id is not None:
-            conflict_vk = await self.user_repo.get_by_vk_id_excluding(
-                body.vk_user_id, user_id
-            )
+            conflict_vk = await self.user_repo.get_by_vk_id_excluding(body.vk_user_id, user_id)
             if conflict_vk:
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
@@ -331,9 +317,7 @@ class GroupService:
 
         await self._invalidate_permissions(user)
         if old_tg_id and old_tg_id != user.tg_user_id:
-            await invalidate_user_permissions(
-                old_tg_id, self.redis, platform="telegram"
-            )
+            await invalidate_user_permissions(old_tg_id, self.redis, platform="telegram")
         if old_vk_id and old_vk_id != user.vk_user_id:
             await invalidate_user_permissions(old_vk_id, self.redis, platform="vk")
         await invalidate_group_stats_cache(self.redis, group_id)
@@ -348,9 +332,7 @@ class GroupService:
             is_attendance_exempt=member.is_attendance_exempt,
         )
 
-    async def remove_member(
-        self, group_id: int, user_id: int, current_user: AuthUser
-    ) -> None:
+    async def remove_member(self, group_id: int, user_id: int, current_user: AuthUser) -> None:
         self._check_can_manage_members(group_id, current_user)
         user = await self.user_repo.get_by_id(user_id)
         deleted = await self.member_repo.remove_member(group_id, user_id)

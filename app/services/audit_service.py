@@ -4,7 +4,7 @@ import time
 from typing import Annotated
 
 from fastapi import Depends, HTTPException
-from sqlalchemy import or_, select
+from sqlalchemy import ColumnElement, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -65,7 +65,7 @@ class AuditService:
         settings = get_settings()
         online_data = await self.repo.get_all_admins_online()
 
-        conditions = [User.is_superadmin.is_(True)]
+        conditions: list[ColumnElement[bool]] = [User.is_superadmin.is_(True)]
         if user.is_superadmin:
             conditions.append(GroupMember.role.in_(["headman", "deputy", "curator"]))
         else:
@@ -89,9 +89,7 @@ class AuditService:
         result = await self.session.execute(stmt)
         admin_users = result.all()
 
-        admins_map = {
-            row.tg_user_id: row.full_name for row in admin_users if row.tg_user_id
-        }
+        admins_map = {row.tg_user_id: row.full_name for row in admin_users if row.tg_user_id}
 
         if settings.developer_id not in admins_map:
             admins_map[settings.developer_id] = "ID " + str(settings.developer_id)

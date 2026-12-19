@@ -38,6 +38,4 @@ async def get_student_subject_stats(
     service: StatsSrv,
     group_id: int | None = None,
 ) -> dict:
-    return await service.get_student_subject_stats(
-        student_id, year, month, current_user, group_id
-    )
+    return await service.get_student_subject_stats(student_id, year, month, current_user, group_id)

@@ -19,6 +19,8 @@ from app.repositories.schedule_repo import ScheduleRepository
 from app.schemas.schedule import (
     BaseLessonCreateRequest,
     BaseLessonUpdateRequest,
+    BaseScheduleResponse,
+    LessonResponse,
     OverrideUpdateRequest,
     ScheduleResponse,
 )
@@ -35,21 +37,21 @@ LESSON_DURATION_MINUTES = 90
 def _parse_date(date: str) -> datetime:
     try:
         return datetime.strptime(date, "%Y-%m-%d")
-    except ValueError:
+    except ValueError as err:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Invalid date format: {date!r}",
-        )
+        ) from err
 
 
 def _parse_time(time_str: str) -> str:
     try:
         return datetime.strptime(time_str, "%H:%M").strftime("%H:%M")
-    except ValueError:
+    except ValueError as err:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Invalid time format: {time_str!r}",
-        )
+        ) from err
 
 
 async def _log_schedule_action(
@@ -59,18 +61,14 @@ async def _log_schedule_action(
         await log_action(session, admin_name, action_type, details, user_id=user_id)
 
 
-async def get_base_times_for_date(
-    session: AsyncSession, group_id: int, date_str: str
-) -> set[str]:
+async def get_base_times_for_date(session: AsyncSession, group_id: int, date_str: str) -> set[str]:
     return await ScheduleRepository(session).get_base_times_for_date(group_id, date_str)
 
 
 async def get_base_lessons_for_date(
     session: AsyncSession, group_id: int, date_str: str
 ) -> list[dict]:
-    lessons = await ScheduleRepository(session).get_base_lessons_for_date(
-        group_id, date_str
-    )
+    lessons = await ScheduleRepository(session).get_base_lessons_for_date(group_id, date_str)
     return [
         {
             "time": l.start_time.strftime("%H:%M"),
@@ -86,9 +84,7 @@ async def get_base_lessons_for_date(
 
 def compute_active_times(base_times: set[str], overrides: list[Override]) -> set[str]:
     canceled = {o.time for o in overrides if o.is_canceled}
-    added = {
-        o.time for o in overrides if not o.is_canceled and o.time not in base_times
-    }
+    added = {o.time for o in overrides if not o.is_canceled and o.time not in base_times}
     return (base_times - canceled) | added
 
 
@@ -106,9 +102,7 @@ def compute_lesson_number(
         return None
 
     homerooms_before = sum(
-        1
-        for hr_t in homeroom_times
-        if int(hr_t.split(":")[0]) * 60 + int(hr_t.split(":")[1]) < t
+        1 for hr_t in homeroom_times if int(hr_t.split(":")[0]) * 60 + int(hr_t.split(":")[1]) < t
     )
     effective_t = t - 60 * homerooms_before
     if effective_t < 440:  # before ~07:20
@@ -129,9 +123,7 @@ async def build_schedule(
 
     canceled_times = {o.time for o in overrides if o.is_canceled}
     homeroom_times = [
-        l["time"]
-        for l in base_lessons
-        if l.get("is_homeroom") and l["time"] not in canceled_times
+        l["time"] for l in base_lessons if l.get("is_homeroom") and l["time"] not in canceled_times
     ]
 
     temp: list[dict] = []
@@ -170,9 +162,7 @@ async def build_schedule(
         if t not in processed_times:
             effective_name = ovr.new_name or "Без названия"
             effective_classroom = (
-                ovr.new_classroom.strip() or None
-                if ovr.new_classroom is not None
-                else None
+                ovr.new_classroom.strip() or None if ovr.new_classroom is not None else None
             )
             temp.append(
                 {
@@ -198,8 +188,7 @@ async def build_schedule(
             try:
                 start_h, start_m = map(int, t.split(":"))
                 end_t = (
-                    datetime(1, 1, 1, start_h, start_m)
-                    + timedelta(minutes=LESSON_DURATION_MINUTES)
+                    datetime(1, 1, 1, start_h, start_m) + timedelta(minutes=LESSON_DURATION_MINUTES)
                 ).strftime("%H:%M")
                 if t <= current_time_str < end_t:
                     current_id = t
@@ -263,22 +252,16 @@ class ScheduleService:
                 await self.redis.delete(f"cache:schedule:base:{group_id}")
                 await self.redis.delete(f"cache:groups_schedule:full:{group_id}")
             except Exception as e:
-                logger.warning(
-                    "Redis invalidate base schedule failed for %s: %s", group_id, e
-                )
+                logger.warning("Redis invalidate base schedule failed for %s: %s", group_id, e)
 
     async def _invalidate_stats_cache(self, group_id: int) -> None:
         from app.services.stats_service import invalidate_group_stats_cache
 
         await invalidate_group_stats_cache(self.redis, group_id)
 
-    def _resolve_target_group_id(
-        self, group_id: int | None, current_user: AuthUser
-    ) -> int:
+    def _resolve_target_group_id(self, group_id: int | None, current_user: AuthUser) -> int:
         if not current_user.groups_roles and not current_user.is_superadmin:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden"
-            )
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
         return (
             group_id
             if group_id
@@ -291,15 +274,11 @@ class ScheduleService:
 
     def _check_can_view(self, group_id: int, user: AuthUser) -> None:
         if not user.is_superadmin and str(group_id) not in user.groups_roles:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden"
-            )
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
 
     def _check_can_manage(self, group_id: int, user: AuthUser) -> None:
         if not user.is_admin(group_id):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden"
-            )
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
 
     async def get_schedule(
         self,
@@ -328,9 +307,7 @@ class ScheduleService:
         self._check_can_view(target_group_id, current_user)
 
         overrides = await self.ovr_repo.get_for_date(target_group_id, date)
-        absent_counts = await self.att_repo.get_absent_count_by_time(
-            target_group_id, date
-        )
+        absent_counts = await self.att_repo.get_absent_count_by_time(target_group_id, date)
 
         lessons = await build_schedule(
             self.session,
@@ -340,7 +317,10 @@ class ScheduleService:
             absent_counts,
             current_time_str,
         )
-        return ScheduleResponse(date=date, lessons=lessons)
+        return ScheduleResponse(
+            date=date,
+            lessons=[LessonResponse.model_validate(item) for item in lessons],
+        )
 
     async def update_override(
         self,
@@ -361,14 +341,10 @@ class ScheduleService:
             existing_ovr = override_map.get(data.time)
             if "new_classroom" in data.model_fields_set:
                 effective_classroom = (
-                    data.new_classroom.strip()
-                    if data.new_classroom is not None
-                    else None
+                    data.new_classroom.strip() if data.new_classroom is not None else None
                 )
             else:
-                effective_classroom = (
-                    existing_ovr.new_classroom if existing_ovr else None
-                )
+                effective_classroom = existing_ovr.new_classroom if existing_ovr else None
 
             if "new_teacher" in data.model_fields_set:
                 effective_teacher = data.new_teacher
@@ -386,16 +362,12 @@ class ScheduleService:
             )
 
             if data.is_canceled == 1:
-                await self.att_repo.delete_for_lesson(
-                    target_group_id, data.date, data.time
-                )
+                await self.att_repo.delete_for_lesson(target_group_id, data.date, data.time)
 
             action = "Отмена пары" if data.is_canceled else "Замена пары"
             details = f"{data.date} {data.time} → {data.new_name}"
         else:
-            base_lessons = await get_base_lessons_for_date(
-                self.session, target_group_id, data.date
-            )
+            base_lessons = await get_base_lessons_for_date(self.session, target_group_id, data.date)
             base_map = {l["time"]: l for l in base_lessons}
 
             if target_time in base_map:
@@ -410,10 +382,7 @@ class ScheduleService:
                         status_code=status.HTTP_409_CONFLICT,
                         detail="На это время уже запланирована другая пара",
                     )
-            elif (
-                target_time in override_map
-                and not override_map[target_time].is_canceled
-            ):
+            elif target_time in override_map and not override_map[target_time].is_canceled:
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
                     detail="На это время уже запланирована другая пара",
@@ -435,16 +404,12 @@ class ScheduleService:
                 data.new_teacher
                 if "new_teacher" in data.model_fields_set
                 else (
-                    old_ovr.new_teacher
-                    if old_ovr
-                    else (old_base["teacher"] if old_base else None)
+                    old_ovr.new_teacher if old_ovr else (old_base["teacher"] if old_base else None)
                 )
             )
             if "new_classroom" in data.model_fields_set:
                 effective_classroom = (
-                    data.new_classroom.strip()
-                    if data.new_classroom is not None
-                    else None
+                    data.new_classroom.strip() if data.new_classroom is not None else None
                 )
             elif old_ovr is not None and old_ovr.new_classroom is not None:
                 effective_classroom = old_ovr.new_classroom
@@ -454,12 +419,8 @@ class ScheduleService:
                 effective_classroom = None
 
             if data.is_canceled == 1:
-                await self.att_repo.delete_for_lesson(
-                    target_group_id, data.date, data.time
-                )
-                await self.att_repo.delete_for_lesson(
-                    target_group_id, data.date, target_time
-                )
+                await self.att_repo.delete_for_lesson(target_group_id, data.date, data.time)
+                await self.att_repo.delete_for_lesson(target_group_id, data.date, target_time)
             else:
                 await self.att_repo.move_lesson_time(
                     target_group_id, data.date, data.time, target_time
@@ -476,9 +437,7 @@ class ScheduleService:
                     is_canceled=1,
                 )
             else:
-                await self.ovr_repo.delete_for_slot(
-                    target_group_id, data.date, data.time
-                )
+                await self.ovr_repo.delete_for_slot(target_group_id, data.date, data.time)
 
             await self.ovr_repo.upsert(
                 group_id=target_group_id,
@@ -520,9 +479,7 @@ class ScheduleService:
         target_group_id = self._resolve_target_group_id(group_id, current_user)
         self._check_can_manage(target_group_id, current_user)
 
-        base_lessons = await get_base_lessons_for_date(
-            self.session, target_group_id, date
-        )
+        base_lessons = await get_base_lessons_for_date(self.session, target_group_id, date)
         active_base_times = {l["time"] for l in base_lessons if not l.get("is_hidden")}
         if canonical_time in active_base_times:
             raise HTTPException(
@@ -557,7 +514,7 @@ class ScheduleService:
         self,
         group_id: int,
         current_user: AuthUser,
-    ) -> list[dict]:
+    ) -> list[BaseScheduleResponse]:
         self._check_can_view(group_id, current_user)
 
         cache_key = f"cache:schedule:base:{group_id}"
@@ -565,13 +522,13 @@ class ScheduleService:
             try:
                 cached = await self.redis.get(cache_key)
                 if cached is not None:
-                    return json.loads(cached)
+                    cached_data = json.loads(cached)
+                    if isinstance(cached_data, list):
+                        return [BaseScheduleResponse.model_validate(item) for item in cached_data]
             except Exception as e:
                 logger.warning("Redis get base schedule failed for %s: %s", group_id, e)
 
-        schedules, lessons = await self.schedule_repo.get_base_lessons_with_schedules(
-            group_id
-        )
+        schedules, lessons = await self.schedule_repo.get_base_lessons_with_schedules(group_id)
 
         sched_to_day = {s.id: s.day_of_week for s in schedules}
         lessons_by_day: dict[int, list[Lesson]] = {d: [] for d in range(0, 7)}
@@ -583,9 +540,7 @@ class ScheduleService:
         res = []
         for day in range(0, 7):
             day_lessons = lessons_by_day[day]
-            day_hr_times = [
-                l.start_time.strftime("%H:%M") for l in day_lessons if l.is_homeroom
-            ]
+            day_hr_times = [l.start_time.strftime("%H:%M") for l in day_lessons if l.is_homeroom]
             res.append(
                 {
                     "group_id": group_id,
@@ -605,14 +560,10 @@ class ScheduleService:
                             "start_time": l.start_time.strftime("%H:%M"),
                             "end_time": l.end_time.strftime("%H:%M"),
                             "valid_from": (
-                                l.valid_from.strftime("%Y-%m-%d")
-                                if l.valid_from
-                                else None
+                                l.valid_from.strftime("%Y-%m-%d") if l.valid_from else None
                             ),
                             "valid_until": (
-                                l.valid_until.strftime("%Y-%m-%d")
-                                if l.valid_until
-                                else None
+                                l.valid_until.strftime("%Y-%m-%d") if l.valid_until else None
                             ),
                             "is_homeroom": l.is_homeroom,
                             "is_hidden": l.is_hidden,
@@ -628,7 +579,7 @@ class ScheduleService:
             except Exception as e:
                 logger.warning("Redis set base schedule failed for %s: %s", group_id, e)
 
-        return res
+        return [BaseScheduleResponse.model_validate(item) for item in res]
 
     async def create_base_lesson(
         self,
@@ -639,21 +590,15 @@ class ScheduleService:
     ) -> dict:
         self._check_can_manage(group_id, current_user)
 
-        schedule = await self.schedule_repo.get_or_create_schedule(
-            group_id, day_of_week
-        )
+        schedule = await self.schedule_repo.get_or_create_schedule(group_id, day_of_week)
 
         start_time_obj = datetime.strptime(body.start_time, "%H:%M").time()
         end_time_obj = datetime.strptime(body.end_time, "%H:%M").time()
         valid_from_obj = (
-            datetime.strptime(body.valid_from, "%Y-%m-%d").date()
-            if body.valid_from
-            else None
+            datetime.strptime(body.valid_from, "%Y-%m-%d").date() if body.valid_from else None
         )
         valid_until_obj = (
-            datetime.strptime(body.valid_until, "%Y-%m-%d").date()
-            if body.valid_until
-            else None
+            datetime.strptime(body.valid_until, "%Y-%m-%d").date() if body.valid_until else None
         )
 
         lesson = await self.schedule_repo.create_lesson(
@@ -694,9 +639,7 @@ class ScheduleService:
             )
         self._check_can_manage(schedule.group_id, current_user)
 
-        await self.schedule_repo.update_lesson(
-            lesson, body.model_dump(exclude_unset=True)
-        )
+        await self.schedule_repo.update_lesson(lesson, body.model_dump(exclude_unset=True))
         await self.session.commit()
         await self._invalidate_base_schedule(schedule.group_id)
         return {"status": "ok"}

@@ -31,9 +31,7 @@ class VkApiRepository:
 
     async def open(self) -> None:
         if self._session is None or self._session.closed:
-            self._session = aiohttp.ClientSession(
-                timeout=aiohttp.ClientTimeout(total=30)
-            )
+            self._session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30))
 
     async def close(self) -> None:
         if self._session is not None and not self._session.closed:
@@ -46,18 +44,14 @@ class VkApiRepository:
         assert self._session is not None
         return self._session
 
-    async def api_call(
-        self, method: str, params: dict[str, Any] | None = None
-    ) -> dict[str, Any]:
+    async def api_call(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
         if not self.token:
             return {}
         payload = dict(params or {})
         payload["access_token"] = self.token
         payload["v"] = self.api_version
         session = await self._get_session()
-        async with session.post(
-            f"https://api.vk.com/method/{method}", data=payload
-        ) as resp:
+        async with session.post(f"https://api.vk.com/method/{method}", data=payload) as resp:
             data = await resp.json(content_type=None)
             return data if isinstance(data, dict) else {}
 
@@ -67,13 +61,9 @@ class VkApiRepository:
         results: list[dict[str, Any]] = []
         for idx in range(0, len(user_ids), 500):
             chunk = user_ids[idx : idx + 500]
-            res = await self.api_call(
-                "users.get", {"user_ids": ",".join(map(str, chunk))}
-            )
+            res = await self.api_call("users.get", {"user_ids": ",".join(map(str, chunk))})
             if "error" in res:
-                raise RuntimeError(
-                    res["error"].get("error_msg", "VK API users.get error")
-                )
+                raise RuntimeError(res["error"].get("error_msg", "VK API users.get error"))
             items = res.get("response", [])
             if isinstance(items, list):
                 results.extend(items)
@@ -95,9 +85,7 @@ class VkApiRepository:
             logger.warning("VK users.get failed for %s: %s", user_id, exc)
         return str(user_id)
 
-    async def send_message(
-        self, text: str, peer_id: int, attachment: str = ""
-    ) -> int | None:
+    async def send_message(self, text: str, peer_id: int, attachment: str = "") -> int | None:
         if not self.token:
             return None
         params: dict[str, Any] = {
@@ -141,9 +129,7 @@ class VkApiRepository:
         items = (res.get("response") or {}).get("items", [])
         return items[0] if items else None
 
-    async def get_attachments_str(
-        self, vk_msg_id: int, peer_id: int | None = None
-    ) -> str:
+    async def get_attachments_str(self, vk_msg_id: int, peer_id: int | None = None) -> str:
         msg = await self.get_message_by_id(vk_msg_id)
         if msg is None and peer_id is not None:
             msg = await self.get_message_by_conversation_id(peer_id, vk_msg_id)
@@ -161,30 +147,22 @@ class VkApiRepository:
         return ",".join(att_strs)
 
     async def get_longpoll_server(self) -> tuple[str, str, str] | None:
-        res = await self.api_call(
-            "groups.getLongPollServer", {"group_id": self.group_id}
-        )
+        res = await self.api_call("groups.getLongPollServer", {"group_id": self.group_id})
         resp = res.get("response")
         if not isinstance(resp, dict):
             return None
         return str(resp["server"]), str(resp["key"]), str(resp["ts"])
 
-    async def poll_longpoll(
-        self, server: str, key: str, ts: str, wait: int = 25
-    ) -> dict[str, Any]:
+    async def poll_longpoll(self, server: str, key: str, ts: str, wait: int = 25) -> dict[str, Any]:
         session = await self._get_session()
         url = f"{server}?act=a_check&key={key}&ts={ts}&wait={wait}"
         async with session.get(url, timeout=aiohttp.ClientTimeout(total=30)) as resp:
             data = await resp.json(content_type=None)
             return data if isinstance(data, dict) else {}
 
-    async def upload_photo(
-        self, photo_bytes: bytes, peer_id: int, retry_count: int = 3
-    ) -> str:
+    async def upload_photo(self, photo_bytes: bytes, peer_id: int, retry_count: int = 3) -> str:
         try:
-            server_res = await self.api_call(
-                "photos.getMessagesUploadServer", {"peer_id": peer_id}
-            )
+            server_res = await self.api_call("photos.getMessagesUploadServer", {"peer_id": peer_id})
             if "error" in server_res:
                 err = server_res["error"]
                 code = err.get("error_code")
@@ -242,9 +220,7 @@ class VkApiRepository:
             logger.error("VK Photo Upload Error: %s", exc)
             return ""
 
-    async def upload_document(
-        self, file_bytes: bytes, filename: str, peer_id: int
-    ) -> str:
+    async def upload_document(self, file_bytes: bytes, filename: str, peer_id: int) -> str:
         try:
             server_res = await self.api_call(
                 "docs.getMessagesUploadServer", {"type": "doc", "peer_id": peer_id}
