@@ -9,6 +9,7 @@ from collections import deque
 from typing import Any
 
 from aiogram import Bot, types
+from aiogram.methods.send_media_group import MediaUnion
 from aiogram.types import BufferedInputFile, InputMediaPhoto
 
 from tgbot.repositories.backend_api import BackendApiRepository
@@ -419,12 +420,7 @@ class BridgeService:
                             await bot.send_photo(target_chat, photo=chunk[0], caption=caption)
                         )
                     else:
-                        media: list[
-                            types.InputMediaAudio
-                            | types.InputMediaDocument
-                            | types.InputMediaPhoto
-                            | types.InputMediaVideo
-                        ] = [
+                        media: list[MediaUnion] = [
                             InputMediaPhoto(
                                 media=photo,
                                 caption=caption if idx == 0 else None,
