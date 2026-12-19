@@ -84,6 +84,7 @@ The bot is structured into clean layers (`routers` with one-line handlers and `R
   * **WebSocket & Browser Guard:** WebSocket connections authenticate using the same payload; opening the frontend in a regular browser outside Telegram/VK shows an access-restricted screen.
 * **Roles & Audit Log:** Significant mutations (attendance updates, schedule overrides, duty assignments, WebSocket connections) are written to `action_logs` (7-day retention) and broadcast to the admin panel. Actions by `DEVELOPER_ID` are excluded from logs and online presence (`admins_online`); only the developer can purge audit entries or use the in-app role switcher and debug console.
 * **Internal & Probe Endpoints:** `/internal/*` endpoints require `X-Internal-Secret` (when `INTERNAL_SECRET` is configured) and internal-network origin checks (`require_internal_network`); `/health` and `/ready` are also restricted to internal/loopback networks and keep successful `200` responses out of standard access logs.
+* **CORS:** Configured via `CORS_ORIGINS` (defaults to `[]`, leaving `CORSMiddleware` disabled for same-origin production behind Nginx; set e.g. `CORS_ORIGINS=["http://localhost:3000"]` for cross-origin local development).
 
 ---
 
@@ -159,6 +160,7 @@ VK_TOKEN=vk1.a.your_vk_token
 VK_PROTECTED_KEY=your_vk_protected_key
 
 INTERNAL_SECRET=
+CORS_ORIGINS=[]
 SHOW_DOCS=False
 ```
 
