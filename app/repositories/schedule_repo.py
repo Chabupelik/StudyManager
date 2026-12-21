@@ -54,6 +54,7 @@ class ScheduleRepository(BaseRepository[Schedule]):
         classroom: str | None = None,
         valid_from: date | None = None,
         valid_until: date | None = None,
+        semester: int | None = None,
         is_homeroom: int = 0,
         is_hidden: int = 0,
     ) -> Lesson:
@@ -67,6 +68,7 @@ class ScheduleRepository(BaseRepository[Schedule]):
             end_time=end_time,
             valid_from=valid_from,
             valid_until=valid_until,
+            semester=semester,
             is_homeroom=is_homeroom,
             is_hidden=is_hidden,
         )
@@ -99,6 +101,8 @@ class ScheduleRepository(BaseRepository[Schedule]):
                 if data["valid_until"]
                 else None
             )
+        if "semester" in data:
+            lesson.semester = data["semester"]
         if "is_homeroom" in data and data["is_homeroom"] is not None:
             lesson.is_homeroom = data["is_homeroom"]
         if "is_hidden" in data and data["is_hidden"] is not None:

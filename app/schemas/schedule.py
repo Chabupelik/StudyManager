@@ -71,6 +71,7 @@ class BaseLessonItem(BaseModel):
     end_time: str
     valid_from: str | None = None
     valid_until: str | None = None
+    semester: int | None = None
     is_homeroom: int = 0
     is_hidden: int = 0
 
@@ -90,6 +91,7 @@ class BaseLessonCreateRequest(BaseModel):
     end_time: str
     valid_from: str | None = None
     valid_until: str | None = None
+    semester: int | None = Field(default=None, ge=1, le=12)
     is_homeroom: int = 0
     is_hidden: int = 0
 
@@ -140,6 +142,7 @@ class BaseLessonUpdateRequest(BaseModel):
     end_time: str | None = None
     valid_from: str | None = None
     valid_until: str | None = None
+    semester: int | None = Field(default=None, ge=1, le=12)
     is_homeroom: int | None = None
     is_hidden: int | None = None
 

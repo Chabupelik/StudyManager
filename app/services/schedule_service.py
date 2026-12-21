@@ -249,7 +249,7 @@ class ScheduleService:
     async def _invalidate_base_schedule(self, group_id: int) -> None:
         if self.redis is not None:
             try:
-                await self.redis.delete(f"cache:schedule:base:{group_id}")
+                await self.redis.delete(f"cache:schedule:base:v2:{group_id}")
                 await self.redis.delete(f"cache:groups_schedule:full:{group_id}")
             except Exception as e:
                 logger.warning("Redis invalidate base schedule failed for %s: %s", group_id, e)
@@ -517,7 +517,7 @@ class ScheduleService:
     ) -> list[BaseScheduleResponse]:
         self._check_can_view(group_id, current_user)
 
-        cache_key = f"cache:schedule:base:{group_id}"
+        cache_key = f"cache:schedule:base:v2:{group_id}"
         if self.redis is not None:
             try:
                 cached = await self.redis.get(cache_key)
@@ -565,6 +565,7 @@ class ScheduleService:
                             "valid_until": (
                                 l.valid_until.strftime("%Y-%m-%d") if l.valid_until else None
                             ),
+                            "semester": l.semester,
                             "is_homeroom": l.is_homeroom,
                             "is_hidden": l.is_hidden,
                         }
@@ -611,6 +612,7 @@ class ScheduleService:
             end_time=end_time_obj,
             valid_from=valid_from_obj,
             valid_until=valid_until_obj,
+            semester=body.semester,
             is_homeroom=body.is_homeroom,
             is_hidden=body.is_hidden,
         )

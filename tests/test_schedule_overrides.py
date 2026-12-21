@@ -9,7 +9,12 @@ from fastapi.testclient import TestClient
 from app.api.dependencies import get_current_user
 from app.main import app as fastapi_app
 from app.models.override import Override
-from app.schemas.schedule import OverrideUpdateRequest
+from app.models.schedule_new import Lesson, Schedule
+from app.schemas.schedule import (
+    BaseLessonCreateRequest,
+    BaseLessonUpdateRequest,
+    OverrideUpdateRequest,
+)
 from app.services.schedule_service import (
     ScheduleService,
     build_schedule,
@@ -463,6 +468,82 @@ class ScheduleOverridesTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(call_args.args[4], 2)
         finally:
             fastapi_app.dependency_overrides.clear()
+
+    async def test_base_lesson_semester_validation_and_persistence(self) -> None:
+        import datetime as dt
+
+        from pydantic import ValidationError
+
+        # Valid semester values
+        create_ok = BaseLessonCreateRequest(
+            name="Математика",
+            start_time="08:30",
+            end_time="10:00",
+            semester=6,
+        )
+        self.assertEqual(create_ok.semester, 6)
+
+        create_none = BaseLessonCreateRequest(
+            name="Математика",
+            start_time="08:30",
+            end_time="10:00",
+            semester=None,
+        )
+        self.assertIsNone(create_none.semester)
+
+        update_ok = BaseLessonUpdateRequest(semester=1)
+        self.assertEqual(update_ok.semester, 1)
+
+        # Out-of-range semester rejected
+        for bad_sem in (0, 13):
+            with self.assertRaises(ValidationError):
+                BaseLessonCreateRequest(
+                    name="Математика",
+                    start_time="08:30",
+                    end_time="10:00",
+                    semester=bad_sem,
+                )
+            with self.assertRaises(ValidationError):
+                BaseLessonUpdateRequest(semester=bad_sem)
+
+        # Service passes semester on create and returns it in get_base_schedule
+        session = AsyncMock()
+        schedule_repo = MagicMock()
+        schedule_repo.get_or_create_schedule = AsyncMock(
+            return_value=Schedule(id=10, group_id=1, day_of_week=1)
+        )
+        created_lesson = Lesson(
+            id=77,
+            schedule_id=10,
+            lesson_number=1,
+            name="Математика",
+            start_time=dt.time(8, 30),
+            end_time=dt.time(10, 0),
+            semester=6,
+            is_homeroom=0,
+            is_hidden=0,
+        )
+        schedule_repo.create_lesson = AsyncMock(return_value=created_lesson)
+        schedule_repo.get_base_lessons_with_schedules = AsyncMock(
+            return_value=([Schedule(id=10, group_id=1, day_of_week=1)], [created_lesson])
+        )
+        svc = ScheduleService(
+            session=session,
+            schedule_repo=schedule_repo,
+            att_repo=MagicMock(),
+            ovr_repo=MagicMock(),
+            redis=None,
+        )
+        user = self._admin_user(1)
+
+        res = await svc.create_base_lesson(1, 1, create_ok, user)
+        self.assertEqual(res, {"status": "ok", "id": 77})
+        self.assertEqual(schedule_repo.create_lesson.await_args.kwargs["semester"], 6)
+
+        base = await svc.get_base_schedule(1, user)
+        tuesday = next(d for d in base if d.day_of_week == 1)
+        self.assertEqual(len(tuesday.lessons), 1)
+        self.assertEqual(tuesday.lessons[0].semester, 6)
 
 
 if __name__ == "__main__":
