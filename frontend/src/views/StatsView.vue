@@ -9,7 +9,7 @@ import { tg, triggerHaptic } from '../utils/telegram';
 import SortBar from '../components/stats/SortBar.vue';
 import StatCard from '../components/stats/StatCard.vue';
 import SkeletonLoader from '../components/common/SkeletonLoader.vue';
-import { ChevronLeft, ChevronRight, FileSpreadsheet } from 'lucide-vue-next';
+import { ChevronLeft, ChevronRight, Clock, FileSpreadsheet } from 'lucide-vue-next';
 
 const statsStore = useStatsStore();
 const authStore = useAuthStore();
@@ -129,10 +129,38 @@ function onTouchEnd(e: TouchEvent) {
 
       <!-- Actual Stats -->
       <template v-else>
+        <!-- Summary Card: Total Elapsed Hours -->
+        <div class="premium-card rounded-2xl p-3.5">
+          <div class="flex items-center gap-1.5 text-[11px] font-bold text-app-muted uppercase tracking-wider mb-2.5">
+            <Clock class="w-3.5 h-3.5 text-app-accent" />
+            <span>Всего проведено часов</span>
+          </div>
+          <div class="grid grid-cols-2 gap-2.5">
+            <div class="bg-app-card-subtle p-2.5 rounded-xl border border-app-border">
+              <div class="text-[10px] font-bold text-app-muted uppercase tracking-wider mb-0.5">
+                За месяц
+              </div>
+              <div class="text-base font-extrabold text-app-text leading-tight">
+                {{ statsStore.totalMonthHours }} <span class="text-xs font-semibold text-app-muted">ч.</span>
+              </div>
+            </div>
+            <div class="bg-app-card-subtle p-2.5 rounded-xl border border-app-border">
+              <div class="text-[10px] font-bold text-app-muted uppercase tracking-wider mb-0.5">
+                За семестр
+              </div>
+              <div class="text-base font-extrabold text-app-text leading-tight">
+                {{ statsStore.totalSemesterHours }} <span class="text-xs font-semibold text-app-muted">ч.</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <StatCard
           v-for="s in statsStore.sortedStats"
           :key="s.id"
           :student="s"
+          :total-month-hours="statsStore.totalMonthHours"
+          :total-semester-hours="statsStore.totalSemesterHours"
           @click="handleOpenDrilldown(s)"
         />
       </template>

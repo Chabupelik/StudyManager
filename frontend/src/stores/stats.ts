@@ -12,6 +12,7 @@ export const useStatsStore = defineStore('stats', () => {
   const currentMonth = ref<Date>(new Date());
   const stats = ref<StudentStatsRow[]>([]);
   const totalMonthHours = ref(0);
+  const totalSemesterHours = ref(0);
   const totalLifetimeHours = ref(0);
   const loading = ref(false);
 
@@ -67,6 +68,7 @@ export const useStatsStore = defineStore('stats', () => {
       const res = await ApiClient.get<StatsResponse>(`/api/stats?year=${y}&month=${m}${groupIdParam}`);
       stats.value = res.stats || [];
       totalMonthHours.value = res.total_month_hours || 0;
+      totalSemesterHours.value = res.total_semester_hours || 0;
       totalLifetimeHours.value = res.total_lifetime_hours || 0;
     } catch (e) {
       console.error('Failed to load stats', e);
@@ -106,6 +108,7 @@ export const useStatsStore = defineStore('stats', () => {
     currentMonth,
     stats,
     totalMonthHours,
+    totalSemesterHours,
     totalLifetimeHours,
     loading,
     sortBy,

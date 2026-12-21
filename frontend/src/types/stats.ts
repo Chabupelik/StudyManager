@@ -10,6 +10,7 @@ export interface StudentStatsRow {
 
 export interface StatsResponse {
   total_month_hours: number;
+  total_semester_hours: number;
   total_lifetime_hours: number;
   stats: StudentStatsRow[];
 }

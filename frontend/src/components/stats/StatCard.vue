@@ -5,6 +5,8 @@ import { ChevronRight } from 'lucide-vue-next';
 
 defineProps<{
   student: StudentStatsRow;
+  totalMonthHours?: number;
+  totalSemesterHours?: number;
 }>();
 
 const emit = defineEmits<{
@@ -34,7 +36,7 @@ const emit = defineEmits<{
           Этот месяц
         </div>
         <div class="text-base font-extrabold text-app-text mb-1.5 leading-tight">
-          {{ student.month_nb + student.month_uv }} <span class="text-xs font-semibold text-app-muted">ч.</span>
+          {{ student.month_nb + student.month_uv }} <span class="text-xs font-semibold text-app-muted">{{ totalMonthHours ? `/ ${totalMonthHours} ч.` : 'ч.' }}</span>
         </div>
         <div class="flex items-center gap-1.5 text-[11px] font-bold">
           <span class="px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
@@ -52,7 +54,7 @@ const emit = defineEmits<{
           За семестр
         </div>
         <div class="text-base font-extrabold text-app-text mb-1.5 leading-tight">
-          {{ student.total_nb + student.total_uv }} <span class="text-xs font-semibold text-app-muted">ч.</span>
+          {{ student.total_nb + student.total_uv }} <span class="text-xs font-semibold text-app-muted">{{ totalSemesterHours ? `/ ${totalSemesterHours} ч.` : 'ч.' }}</span>
         </div>
         <div class="flex items-center gap-1.5 text-[11px] font-bold">
           <span class="px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300 border border-rose-200 dark:border-rose-800">

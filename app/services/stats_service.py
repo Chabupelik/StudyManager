@@ -20,7 +20,7 @@ from app.repositories.group_member_repo import GroupMemberRepository
 from app.repositories.override_repo import OverrideRepository
 from app.repositories.schedule_repo import ScheduleRepository
 from app.repositories.user_repo import UserRepository
-from app.services.schedule_service import compute_active_times
+from app.services.schedule_service import MSK, compute_active_times
 from app.services.user_service import AuthUser
 
 logger = logging.getLogger(__name__)
@@ -402,6 +402,9 @@ class StatsService:
         _, last_day = calendar.monthrange(y_int, m_int)
         month_start = f"{y_int}-{m_int:02d}-01"
         month_end = f"{y_int}-{m_int:02d}-{last_day:02d}"
+        today_str = datetime.now(MSK).strftime("%Y-%m-%d")
+        effective_month_end = min(month_end, today_str)
+        effective_sem_end = min(sem_end, today_str)
 
         semester_records = await self.att_repo.get_stats_for_period(
             target_group_id, sem_start, sem_end
@@ -411,8 +414,12 @@ class StatsService:
         base_lessons = await self.schedule_repo.get_lessons_with_days(target_group_id)
 
         aggregated = aggregate_student_stats(semester_records, month_records)
-        total_month_hours = compute_total_hours(overrides, base_lessons, month_start, month_end)
-        total_semester_hours = compute_total_hours(overrides, base_lessons, sem_start, sem_end)
+        total_month_hours = compute_total_hours(
+            overrides, base_lessons, month_start, effective_month_end
+        )
+        total_semester_hours = compute_total_hours(
+            overrides, base_lessons, sem_start, effective_sem_end
+        )
         total_lifetime_hours = compute_lifetime_hours(base_lessons, overrides)
 
         users = await self.user_repo.get_group_students(

@@ -16,7 +16,7 @@ from app.models.schedule_new import Lesson
 from app.schemas.internal import BotContextResponse
 from app.services.duty_service import DutyService
 from app.services.internal_service import InternalService, get_internal_service
-from app.services.stats_service import compute_inactive_month_days
+from app.services.stats_service import StatsService, compute_inactive_month_days
 from app.services.user_service import AuthUser
 
 
@@ -328,6 +328,101 @@ class InternalApiAndStatsTests(unittest.IsolatedAsyncioTestCase):
         duty_repo.delete_undo.assert_awaited_once_with("u1")
         duty_repo.restore.assert_awaited_once_with(2, 10, "2026-12-01")
         mock_ws_duties.assert_awaited_once()
+
+    async def test_stats_service_caps_total_hours_to_today(self) -> None:
+        # Base schedule: 1 active lesson every Tuesday (weekday=1), valid from 2026-12-01
+        # Plus 1 homeroom lesson on Tuesday (excluded) and 1 hidden lesson on Wednesday (excluded)
+        base_lessons = [
+            (
+                Lesson(
+                    schedule_id=1,
+                    lesson_number=1,
+                    name="Математика",
+                    start_time=dt.time(8, 30),
+                    end_time=dt.time(10, 0),
+                    valid_from=dt.date(2026, 12, 1),
+                    is_homeroom=0,
+                    is_hidden=0,
+                ),
+                1,
+            ),
+            (
+                Lesson(
+                    schedule_id=2,
+                    lesson_number=2,
+                    name="Классный час",
+                    start_time=dt.time(10, 15),
+                    end_time=dt.time(11, 15),
+                    valid_from=dt.date(2026, 12, 1),
+                    is_homeroom=1,
+                    is_hidden=0,
+                ),
+                1,
+            ),
+            (
+                Lesson(
+                    schedule_id=3,
+                    lesson_number=1,
+                    name="Скрытая пара",
+                    start_time=dt.time(8, 30),
+                    end_time=dt.time(10, 0),
+                    valid_from=dt.date(2026, 12, 1),
+                    is_homeroom=0,
+                    is_hidden=1,
+                ),
+                2,
+            ),
+        ]
+        # Cancel 2026-12-08 (Tuesday), add extra lesson on 2026-12-10 (Thursday)
+        overrides = [
+            Override(group_id=1, date="2026-12-08", time="08:30", is_canceled=1),
+            Override(
+                group_id=1,
+                date="2026-12-10",
+                time="12:00",
+                new_name="Доп. пара",
+                is_canceled=0,
+            ),
+        ]
+
+        att_repo = MagicMock()
+        att_repo.get_stats_for_period = AsyncMock(return_value=[])
+        att_repo.get_stats_for_month = AsyncMock(return_value=[])
+        ovr_repo = MagicMock()
+        ovr_repo.get_for_group = AsyncMock(return_value=overrides)
+        user_repo = MagicMock()
+        user_repo.get_group_students = AsyncMock(return_value=[])
+        schedule_repo = MagicMock()
+        schedule_repo.get_lessons_with_days = AsyncMock(return_value=base_lessons)
+
+        stats_svc = StatsService(
+            session=AsyncMock(),
+            att_repo=att_repo,
+            ovr_repo=ovr_repo,
+            user_repo=user_repo,
+            schedule_repo=schedule_repo,
+            redis=None,
+        )
+        user = AuthUser(id=202, full_name="Admin", groups_roles={"1": "headman"})
+
+        class FakeDateTime(dt.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return cls(2026, 12, 15, 12, 0, tzinfo=tz)
+
+        # Up to 2026-12-15:
+        # Tuesdays: Dec 1 (active), Dec 8 (canceled), Dec 15 (active) -> 2 * 2 = 4h
+        # Extra lesson: Dec 10 -> 2h
+        # Total elapsed in Dec and in Fall 2026 semester (valid_from=Dec 1) = 6h
+        with patch("app.services.stats_service.datetime", FakeDateTime):
+            res_cur = await stats_svc.get_stats("2026", "12", user, group_id=1)
+            self.assertEqual(res_cur["total_month_hours"], 6)
+            self.assertEqual(res_cur["total_semester_hours"], 6)
+
+            # Future semester (Jan-Aug 2027) -> 0h elapsed
+            res_future = await stats_svc.get_stats("2027", "02", user, group_id=1)
+            self.assertEqual(res_future["total_month_hours"], 0)
+            self.assertEqual(res_future["total_semester_hours"], 0)
 
 
 if __name__ == "__main__":
