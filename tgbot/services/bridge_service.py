@@ -172,6 +172,8 @@ class BridgeService:
                         att = await self.vk_api.upload_photo(photo_bytes, target_vk_peer)
                         if att:
                             attachments.append(att)
+                        else:
+                            vk_text_parts.append("🖼 <i>[Не удалось загрузить фото из Telegram]</i>")
 
                 elif msg.document:
                     doc_bytes = await safe_download_tg_file(bot, msg.document.file_id)

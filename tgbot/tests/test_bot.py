@@ -22,6 +22,7 @@ from tgbot.core.config import BotSettings
 from tgbot.filters.bridge import IsBridgedEditFilter, IsBridgedMessageFilter
 from tgbot.main import create_container, create_dispatcher
 from tgbot.middlewares.response import ResponseMiddleware
+from tgbot.repositories.vk_api import VkApiRepository
 from tgbot.routers.admin import vk_names_command
 from tgbot.routers.callbacks import web_undo_callback
 from tgbot.routers.common import help_command, start_command
@@ -645,6 +646,113 @@ class BotArchitectureAndLogicTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(BotCommandScopeChat(chat_id=202), revoked_scopes)
         self.assertIn(BotCommandScopeChatMember(chat_id=-100222, user_id=202), revoked_scopes)
         self.assertEqual(len(revoked_scopes), 2)
+
+    async def test_vk_upload_photo_retries_on_empty_body(self) -> None:
+        class FakeResp:
+            def __init__(self, status: int, body: str) -> None:
+                self.status = status
+                self._body = body
+
+            async def text(self) -> str:
+                return self._body
+
+            async def __aenter__(self) -> FakeResp:
+                return self
+
+            async def __aexit__(self, *args: object) -> None:
+                return None
+
+        repo = VkApiRepository(token="vk-test", group_id=1)
+        fake_session = MagicMock()
+        fake_session.closed = False
+        repo._session = fake_session
+
+        # Attempt 1: empty body (HTTP 200), Attempt 2: valid upload response
+        fake_session.post = MagicMock(
+            side_effect=[
+                FakeResp(200, ""),
+                FakeResp(200, '{"photo": "p1", "server": 42, "hash": "abc"}'),
+            ]
+        )
+        repo.api_call = AsyncMock(
+            side_effect=[
+                {"response": {"upload_url": "https://pu.vk.com/upload1"}},
+                {"response": {"upload_url": "https://pu.vk.com/upload2"}},
+                {"response": [{"owner_id": -1, "id": 777}]},
+            ]
+        )
+        with patch("tgbot.repositories.vk_api.asyncio.sleep", new=AsyncMock()):
+            att = await repo.upload_photo(b"img-bytes", 2000000001, retry_count=2)
+        self.assertEqual(att, "photo-1_777")
+        self.assertEqual(fake_session.post.call_count, 2)
+        self.assertEqual(repo.api_call.await_count, 3)
+
+        # All attempts fail with empty body -> returns "" cleanly
+        fake_session.post = MagicMock(
+            side_effect=[
+                FakeResp(502, ""),
+                FakeResp(200, ""),
+            ]
+        )
+        repo.api_call = AsyncMock(
+            side_effect=[
+                {"response": {"upload_url": "https://pu.vk.com/u1"}},
+                {"response": {"upload_url": "https://pu.vk.com/u2"}},
+            ]
+        )
+        with patch("tgbot.repositories.vk_api.asyncio.sleep", new=AsyncMock()):
+            att_fail = await repo.upload_photo(b"img-bytes", 2000000001, retry_count=1)
+        self.assertEqual(att_fail, "")
+
+    async def test_bridge_adds_notice_when_photo_upload_fails(self) -> None:
+        await self.context.refresh()
+        self.vk_api.upload_photo_result = ""
+        bridge = BridgeService(
+            backend_api=self.backend_api,
+            vk_api=self.vk_api,
+            context_service=self.context,
+            vk_group_id=555000,
+            media_fetch_delay=0.0,
+            text_fetch_delay=0.0,
+        )
+        bot = MagicMock(spec=Bot)
+        msg = SimpleNamespace(
+            message_id=901,
+            bot=bot,
+            chat=SimpleNamespace(id=-100111),
+            from_user=SimpleNamespace(
+                id=101,
+                first_name="Иван",
+                last_name="",
+                full_name="Иван",
+                username="ivan",
+            ),
+            sender_chat=None,
+            photo=[SimpleNamespace(file_id="ph1")],
+            document=None,
+            audio=None,
+            voice=None,
+            video=None,
+            sticker=None,
+            video_note=None,
+            caption="Подпись",
+            text=None,
+            media_group_id=None,
+            reply_to_message=None,
+            forward_origin=None,
+        )
+        with patch(
+            "tgbot.services.bridge_service.safe_download_tg_file",
+            new=AsyncMock(return_value=b"jpeg-bytes"),
+        ):
+            await bridge.forward_tg_batch_to_vk([msg], 2000000001)
+
+        self.assertEqual(len(self.vk_api.sent_messages), 1)
+        sent_text, sent_peer, sent_att = self.vk_api.sent_messages[0]
+        self.assertEqual(sent_peer, 2000000001)
+        self.assertEqual(sent_att, "")
+        self.assertIn("Не удалось загрузить фото из Telegram", sent_text)
+        self.assertIn("Подпись", sent_text)
 
 
 if __name__ == "__main__":
